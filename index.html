@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MyMoney</title>
+<meta name="description" content="Quản lý tiền cá nhân, lịch trả nợ và dòng tiền. Dữ liệu lưu trên máy của bạn.">
+<meta name="theme-color" content="#1b7f5c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app" hidden>
+  <main id="view" tabindex="-1"></main>
+  <nav id="nav" aria-label="Điều hướng">
+    <button data-tab="dash"><span aria-hidden="true">🏠</span>Tổng quan</button>
+    <button data-tab="debt"><span aria-hidden="true">🗓️</span>Lịch nợ</button>
+    <button data-tab="txn"><span aria-hidden="true">💸</span>Thu chi</button>
+    <button data-tab="fc"><span aria-hidden="true">📈</span>Dự báo</button>
+    <button data-tab="more"><span aria-hidden="true">⚙️</span>Khác</button>
+  </nav>
+</div>
+<div id="lock" hidden></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="seed.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
