@@ -2,31 +2,25 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>MyMoney</title>
 <meta name="description" content="Quản lý tiền cá nhân, lịch trả nợ và dòng tiền. Dữ liệu lưu trên máy của bạn.">
 <meta name="theme-color" content="#1b7f5c">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="app" hidden>
-  <main id="view" tabindex="-1"></main>
-  <nav id="nav" aria-label="Điều hướng">
-    <button data-tab="dash"><span aria-hidden="true">🏠</span>Tổng quan</button>
-    <button data-tab="debt"><span aria-hidden="true">🗓️</span>Lịch nợ</button>
-    <button data-tab="txn"><span aria-hidden="true">💸</span>Thu chi</button>
-    <button data-tab="fc"><span aria-hidden="true">📈</span>Dự báo</button>
-    <button data-tab="more"><span aria-hidden="true">⚙️</span>Khác</button>
-  </nav>
-</div>
-<div id="lock" hidden></div>
+<main id="view" tabindex="-1"></main>
+<nav id="nav" aria-label="Điều hướng">
+  <button data-tab="dash"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Tổng quan</button>
+  <button data-tab="debt"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Lịch nợ</button>
+  <button data-tab="txn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h13l-3-3M17 17H4l3 3"/></svg>Thu chi</button>
+  <button data-tab="fc"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V4M19 20v-6"/></svg>Dự báo</button>
+</nav>
 <div id="toast" role="status" aria-live="polite"></div>
-<script src="seed.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
