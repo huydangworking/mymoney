@@ -71,8 +71,9 @@ function toast(msg, act) {
 const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'd').toLowerCase();
 
 /* ====================== Dữ liệu ====================== */
-const DEFAULT_CATS = ['Đầu tư', 'Sinh hoạt', 'Sức khỏe', 'Tiêu sản', 'Công việc', 'Đi chơi', 'Khác'];
-const empty = () => ({ ver: 2, nextId: 1, accounts: [], debts: [], ins: [], txns: [], subs: [], incomes: [], budgets: {}, adjLog: [], cats: [], notes: {}, last: {}, meta: { created: Date.now() } });
+const CHAR = 'Từ thiện';
+const DEFAULT_CATS = ['Đầu tư', 'Sinh hoạt', 'Sức khỏe', 'Tiêu sản', 'Công việc', 'Đi chơi', CHAR, 'Khác'];
+const empty = () => ({ ver: 2, nextId: 1, accounts: [], debts: [], ins: [], txns: [], subs: [], incomes: [], budgets: {}, adjLog: [], cats: [], notes: {}, last: {}, charity: { pct: 0, min: 0, fc: false }, meta: { created: Date.now() } });
 
 /* Nâng cấp dữ liệu từ bản cũ: "đã trả" nay được suy ra từ các khoản trả (giao dịch DEBT_PAY). */
 function migrate(o) {
@@ -90,6 +91,9 @@ function migrate(o) {
   ['accounts', 'debts', 'ins', 'txns', 'subs', 'incomes', 'adjLog', 'cats'].forEach(k => { if (!Array.isArray(r[k])) r[k] = []; });
   ['budgets', 'notes', 'last', 'meta'].forEach(k => { if (!r[k] || typeof r[k] !== 'object' || Array.isArray(r[k])) r[k] = {}; });
   if (!r.meta.created) r.meta.created = Date.now();
+  const ch = r.charity, pc = ch && +ch.pct, mn = ch && +ch.min;
+  r.charity = { pct: pc > 0 && isFinite(pc) ? Math.min(100, Math.round(pc * 10) / 10) : 0, min: mn > 0 && isFinite(mn) ? Math.round(mn) : 0, fc: !!(ch && ch.fc) };
+  r.cats = r.cats.filter(c => typeof c === 'string' && norm(c) !== 'tu thien'); // "Từ thiện" nay là danh mục có sẵn
   let mx = 0;
   [r.accounts, r.debts, r.ins, r.txns, r.subs, r.incomes, r.adjLog].forEach(a => a.forEach(x => { if (x && x.id > mx) mx = x.id; }));
   if (!(r.nextId > mx)) r.nextId = mx + 1;
@@ -212,6 +216,7 @@ function cashflow(x) {
   const ins = unpaidIns();
   const lastDebt = ins.length ? Math.max(...ins.map(i => i.day)) : 0;
   const end = Math.max(lastDebt, cutoff);
+  const chaOn = !!S.charity.fc && (S.charity.pct > 0 || S.charity.min > 0), curK = ymKey(t0);
   const items = [...ins.map(i => ({ day: i.day, amount: remOf(i), kind: 'debt' })), ...subOccurrences(end).map(s => ({ day: s.day, amount: s.amount, kind: 'sub' })),
     ...(useInc ? incomeOccurrences(end).map(s => ({ day: s.day, amount: s.amount, kind: 'inc' })) : [])];
   const by = new Map();
@@ -223,12 +228,14 @@ function cashflow(x) {
   const cutK = ymKey(cutoff), endK = ymKey(end);
   const rows = []; let cum = 0, cumInc = 0;
   for (let k = startK; k <= endK; k = nextK(k)) {
-    const e = by.get(k) || { debt: 0, sub: 0, inc: 0 }; cum += e.debt + e.sub; cumInc += e.inc;
-    rows.push({ k, debt: e.debt, sub: e.sub, inc: e.inc, due: e.debt + e.sub, left: m - cum + cumInc, inRange: k <= cutK });
+    const e = by.get(k) || { debt: 0, sub: 0, inc: 0 };
+    const cha = !chaOn || k < curK ? 0 : k === curK ? Math.max(0, charityTarget(k).t - charityGiven(k)) : charityTarget(k).t; // từ thiện dự kiến
+    cum += e.debt + e.sub + cha; cumInc += e.inc;
+    rows.push({ k, debt: e.debt, sub: e.sub, cha, inc: e.inc, due: e.debt + e.sub + cha, left: m - cum + cumInc, inRange: k <= cutK });
   }
   const inR = rows.filter(r => r.inRange);
-  const dueDebt = sum(inR, r => r.debt), dueSub = sum(inR, r => r.sub), total = dueDebt + dueSub, inc = sum(inR, r => r.inc);
-  return { m, cutoff, cutK, rows, dueDebt, dueSub, total, inc, useInc, after: m - total + inc, debtLeft: sum(rows.filter(r => !r.inRange), r => r.debt), lastRow: rows.find(r => r.k === cutK) };
+  const dueDebt = sum(inR, r => r.debt), dueSub = sum(inR, r => r.sub), dueCha = sum(inR, r => r.cha), total = dueDebt + dueSub + dueCha, inc = sum(inR, r => r.inc);
+  return { m, cutoff, cutK, rows, dueDebt, dueSub, dueCha, total, inc, useInc, after: m - total + inc, debtLeft: sum(rows.filter(r => !r.inRange), r => r.debt), lastRow: rows.find(r => r.k === cutK) };
 }
 function byDebtStats() {
   return S.debts.map(d => {
@@ -399,12 +406,12 @@ function saveIns(ins, { amount, day, later }) {
     if (later) S.ins.filter(x => x.debtId === ins.debtId && x.day > day && paidAmt(x) === 0).forEach(x => { x.amount = amount; });
   });
 }
-function saveTxn(old, t) {
+function saveTxn(old, t, keepLast) {
   commit(() => {
     if (old) { applyTxn(old, -1); Object.assign(old, t); t = old; }
     else { t.id = nid(); t.created = Date.now(); S.txns.push(t); }
     applyTxn(t, 1);
-    if (t.type !== 'TRANSFER') S.last[t.type] = t.cat;
+    if (t.type !== 'TRANSFER' && !keepLast) S.last[t.type] = t.cat;
   });
 }
 function deleteTxn(t) { commit(() => { applyTxn(t, -1); S.txns = S.txns.filter(x => x !== t); }); }
@@ -440,6 +447,7 @@ function sheet({ title, body = '', actions = [], onMount }) {
   rec.close = fromPop => {
     if (rec.closed) return;
     rec.closed = true; lastClose = Date.now(); el.remove();
+    if (rec.onClose) rec.onClose();
     const i = sheets.indexOf(rec); if (i >= 0) sheets.splice(i, 1);
     document.documentElement.classList.toggle('lock', sheets.length > 0);
     if (!fromPop) { pendingBack++; history.back(); }
@@ -1035,7 +1043,7 @@ async function importFile(file) {
   sheet({
     title: 'Khôi phục từ file?',
     body: `<p>File có <b>${n.accounts.length} tài khoản, ${n.debts.length} khoản nợ, ${n.txns.length} giao dịch, ${n.subs.length} gia hạn</b>.</p><p>Dữ liệu hiện tại (${S.accounts.length} tài khoản, ${S.debts.length} khoản nợ, ${S.txns.length} giao dịch) sẽ bị <b>thay thế hoàn toàn</b>. Nếu cần, hãy sao lưu bản hiện tại trước.</p>`,
-    actions: [cancel, { label: 'Khôi phục', kind: 'danger', fn: () => { S = n; rev++; ui.open = new Set(); ui.openInit = false; ui.subsInit = false; save(); render(); toast('Đã khôi phục dữ liệu'); } }],
+    actions: [cancel, { label: 'Khôi phục', kind: 'danger', fn: () => { S = n; rev++; ui.open = new Set(); ui.openInit = false; ui.subsInit = false; ui.charInit = false; save(); render(); toast('Đã khôi phục dữ liệu'); } }],
   });
 }
 
@@ -1062,7 +1070,7 @@ function wipeFlow() {
 }
 
 /* ====================== Màn hình ====================== */
-const ui = { tab: 'dash', debtMode: 'period', open: new Set(), openInit: false, range: 'day', anchor: today(), limit: 60, fcMonths: 3, today: today(), subsInit: false, search: false, q: '', qcat: '', quick: [] };
+const ui = { tab: 'dash', debtMode: 'period', open: new Set(), openInit: false, range: 'day', anchor: today(), limit: 60, fcMonths: 3, today: today(), subsInit: false, charInit: false, search: false, q: '', qcat: '', quick: [] };
 const kv = (l, v, cls = '') => `<div class="kv"><span>${l}</span><b class="${cls}">${v}</b></div>`;
 const CHEV = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
 
@@ -1140,7 +1148,7 @@ function viewDash() {
       <div style="margin:10px 0 12px">${nx.items.map(i => kv(esc(debtName(i.debtId)), money(remOf(i)))).join('')}</div>
       <button class="btn block" data-act="payDay" data-day="${nx.day}">Trả kỳ này</button></section>`;
   }
-  h += subsCard() + dashBudget();
+  h += subsCard() + dashBudget() + charityCard();
   if (fd != null) {
     const mo = monthsBetween(t0, fd);
     h += `<section class="card between"><div><span class="lbl">Dự kiến hết nợ</span><b>${fmtDate(fd)}</b></div><span class="muted">${mo <= 0 ? 'trong tháng này' : `còn khoảng ${mo} tháng`}</span></section>`;
@@ -1150,6 +1158,179 @@ function viewDash() {
   h += `<div class="sec"><h2>Tài khoản</h2><button class="link" data-act="addAcc">+ Thêm</button></div><div class="list">` +
     S.accounts.map(a => `<button class="item" data-act="editAcc" data-id="${a.id}"><span class="grow">${esc(a.name)}${a.include ? '' : '<span class="muted" style="display:block">Không tính vào tổng</span>'}</span><span class="amt ${a.balance < 0 ? 'neg' : ''}">${money(a.balance)}</span></button>`).join('') + '</div>';
   return h;
+}
+
+/* ====================== Từ thiện ====================== */
+const prevK = k => (k % 100 === 1 ? (Math.floor(k / 100) - 1) * 100 + 12 : k - 1);
+const pctStr = p => String(p).replace('.', ',');
+let chMemo = { rev: -1 };
+/* Gom một lượt: tiền đã góp theo tháng (khoản chi danh mục "Từ thiện"), thu nhập đã ghi theo tháng, danh sách các lần góp. */
+function charityData() {
+  if (chMemo.rev === rev) return chMemo;
+  const map = new Map(), inc = new Map(), list = [];
+  for (const t of S.txns) {
+    if (t.type === 'EXPENSE' && t.cat === CHAR) {
+      const k = ymKey(t.day), e = map.get(k) || { sum: 0, n: 0 }; e.sum += t.amount; e.n++; map.set(k, e); list.push(t);
+    } else if (t.type === 'INCOME') { const k = ymKey(t.day); inc.set(k, (inc.get(k) || 0) + t.amount); }
+  }
+  list.sort((a, b) => b.day - a.day || b.created - a.created);
+  return (chMemo = { rev, map, inc, list, all: sum(list, t => t.amount) });
+}
+const charityGiven = k => (charityData().map.get(k) || { sum: 0 }).sum;
+/* Thu nhập dự kiến của tháng k theo danh sách "Thu nhập dự kiến". Với tháng hiện tại cho phép lùi một chu kỳ
+   (VD lương đã nhận 5/12 nên ngày nhận tiếp theo đã nhảy sang 5/1). */
+function expIncome(k, curMonth) {
+  const y = Math.floor(k / 100), m = k % 100; let tot = 0;
+  for (const s of S.incomes) {
+    const p = parts(s.nextDay), diff = (y - p.y) * 12 + (m - p.m), per = s.period || 0;
+    if (per ? diff % per === 0 && diff >= (curMonth ? -per : 0) : diff === 0) tot += s.amount;
+  }
+  return tot;
+}
+/* Thu nhập làm cơ sở tính mục tiêu: tháng đã qua = thu nhập thực tế; từ tháng này trở đi = số lớn hơn giữa thực tế và dự kiến. */
+function charityBase(k) {
+  const cur = ymKey(today()), act = charityData().inc.get(k) || 0;
+  return k < cur ? act : Math.max(act, expIncome(k, k === cur));
+}
+/* Mục tiêu từ thiện của tháng k: % thu nhập (làm tròn lên nghìn đồng), không thấp hơn mức tối thiểu nếu có đặt. */
+function charityTarget(k) {
+  const c = S.charity;
+  if (!(c.pct > 0) && !(c.min > 0)) return { t: 0, base: 0 };
+  const base = charityBase(k);
+  let t = c.pct > 0 ? Math.ceil(base * Math.round(c.pct * 10) / 1e6) * 1000 : 0;
+  if (c.min > 0) t = Math.max(t, c.min);
+  return { t, base: c.pct > 0 ? base : 0 };
+}
+function charityYear(y) {
+  const d = charityData(), cur = ymKey(today()), months = [];
+  let total = 0, n = 0, given = 0, met = 0, best = null;
+  for (let m = 1; m <= 12; m++) {
+    const k = y * 100 + m, e = d.map.get(k) || { sum: 0, n: 0 }, tg = charityTarget(k).t, isMet = tg > 0 && e.sum >= tg;
+    const mo = { k, m, sum: e.sum, n: e.n, target: tg, met: isMet, future: k > cur };
+    months.push(mo); total += e.sum; n += e.n;
+    if (e.sum > 0) { given++; if (!best || e.sum > best.sum) best = mo; }
+    if (isMet) met++;
+  }
+  return { y, months, total, n, given, met, best, avg: given ? Math.round(total / given) : 0 };
+}
+/* Chuỗi tháng liên tiếp có góp. Nếu tháng này chưa góp thì chuỗi tính đến tháng trước (và báo là chưa ghi tháng này). */
+function charityStreak() {
+  const d = charityData(), cur = ymKey(today()), done = (d.map.get(cur) || { sum: 0 }).sum > 0;
+  let k = done ? cur : prevK(cur), n = 0;
+  while ((d.map.get(k) || { sum: 0 }).sum > 0 && n < 2400) { n++; k = prevK(k); }
+  return { n, done };
+}
+function charityChart(st, h) {
+  const max = Math.max(1, ...st.months.map(m => m.sum)), cur = ymKey(today());
+  return `<div class="cchart" role="img" aria-label="Biểu đồ số tiền từ thiện từng tháng năm ${st.y}">${st.months.map(m => `<div class="cc ${m.future ? 'out' : ''} ${m.sum > 0 ? 'g' : ''} ${m.met ? 'met' : ''} ${m.k === cur ? 'now' : ''}"><span class="v">${m.sum > 0 ? short(m.sum) : ''}</span><i style="height:${m.sum > 0 ? Math.max(6, Math.round(h * m.sum / max)) : 3}px"></i><span class="m">${m.m}</span></div>`).join('')}</div>
+    <div class="cleg"><span><b class="sw g"></b>Đã góp</span><span><b class="sw met"></b>Đạt mục tiêu</span><span class="muted">Số dưới cột là tháng</span></div>`;
+}
+function charityProgress(k) {
+  const cur = charityGiven(k), tg = charityTarget(k), t = tg.t, c = S.charity;
+  if (!(t > 0)) return `<div class="muted">${cur > 0 ? `Tháng này bạn đã góp ${money(cur)}. ` : ''}Chưa đặt mục tiêu hàng tháng.</div>`;
+  const pct = Math.min(100, Math.round(cur / t * 100)), done = cur >= t;
+  const why = c.pct > 0 && tg.base > 0 ? `${pctStr(c.pct)}% của thu nhập ${money(tg.base)}${c.min > 0 && t === c.min && Math.ceil(tg.base * Math.round(c.pct * 10) / 1e6) * 1000 < c.min ? ' (đang dùng mức tối thiểu)' : ''}` : c.min > 0 && t === c.min ? 'mức tối thiểu bạn đặt' : '';
+  return `<div class="between"><b>Tháng này</b><span class="${done ? 'pos' : 'muted'}"><b>${money(cur)}</b> / ${money(t)}</span></div>
+    <div class="bar cha ${done ? 'met' : ''}"><i style="width:${Math.max(cur > 0 ? 3 : 0, pct)}%"></i></div>
+    <div class="muted" style="margin-top:4px">${done ? `Đã đủ mục tiêu${cur > t ? `, góp vượt ${money(cur - t)}` : ''} 💛` : `Còn ${money(t - cur)} nữa là đủ mục tiêu`}${why ? ` • ${why}` : ''}</div>`;
+}
+function charityCard() {
+  const c = S.charity, d = charityData(), t0 = today(), k = ymKey(t0);
+  if (!d.list.length && !(c.pct > 0) && !(c.min > 0)) {
+    return `<section class="card between"><div><b>Từ thiện</b><span class="muted" style="display:block">Trích một phần nhỏ thu nhập để làm việc tốt và xem mình đã góp bao nhiêu</span></div><button class="btn sm ghost" data-act="charOpen">Thiết lập</button></section>`;
+  }
+  if (!ui.charInit) { ui.charInit = true; ui.open.add('charity'); }
+  const cur = charityGiven(k), tg = charityTarget(k).t, y = parts(t0).y, st = charityYear(y), sk = charityStreak();
+  const t2 = tg > 0 ? `Tháng này ${short(cur)} / ${short(tg)}${cur >= tg ? ' ✓' : ''}` : cur > 0 ? `Tháng này đã góp ${short(cur)}` : 'Tháng này chưa ghi nhận';
+  const head = `<div class="top"><div class="grow"><div class="t1">Từ thiện</div><div class="t2">${t2}</div></div>${st.total > 0 ? `<div class="tot">${short(st.total)}</div>` : ''}${CHEV}</div>`;
+  const body = `<div style="padding-top:10px">${charityProgress(k)}</div>${charityChart(st, 56)}
+    <p class="muted" style="margin:2px 0 0">${st.total > 0 ? `Năm ${y}: đã góp <b>${money(st.total)}</b> qua ${st.given} tháng` : `Năm ${y} chưa ghi nhận khoản nào`}${sk.n > 0 ? ` • chuỗi ${sk.n} tháng${sk.done ? '' : ' (chưa ghi tháng này)'}` : ''}</p>
+    <div class="pfoot"><button class="btn" data-act="charGive">+ Ghi nhận</button><button class="btn ghost" data-act="charOpen">Chi tiết</button></div>`;
+  return pcard('charity', '', head, body);
+}
+/* Ghi nhận một lần đóng góp: là khoản chi thường (danh mục Từ thiện) nên trừ tài khoản, sửa/xóa được như mọi giao dịch. */
+function charityGive() {
+  if (!S.accounts.length) { toast('Hãy thêm ít nhất một tài khoản ở tab Tổng quan trước'); return; }
+  const k = ymKey(today()), left = Math.max(0, charityTarget(k).t - charityGiven(k)), d = charityData();
+  const lastAcc = d.list.length && acc(d.list[0].accId) ? d.list[0].accId : S.accounts[0].id;
+  const v = { amount: 0, note: '', acc: lastAcc, day: isoOf(today()) };
+  const notes = [...new Set(d.list.map(t => t.note).filter(Boolean))].slice(0, 30);
+  const rec = sheet({
+    title: 'Ghi nhận đóng góp',
+    actions: [cancel, {
+      label: 'Lưu', kind: 'primary', fn: () => {
+        const amount = +v.amount || 0;
+        if (amount <= 0) { toast('Hãy nhập số tiền'); return false; }
+        const t = { type: 'EXPENSE', amount, accId: +v.acc, toAccId: null, cat: CHAR, note: v.note.trim(), day: fromIso(v.day) ?? today(), insId: null };
+        saveTxn(null, t, true);
+        toast(`Cảm ơn bạn 💛 Đã ghi nhận ${money(amount)}`, { label: 'Hoàn tác', fn: () => deleteTxn(t) });
+      },
+    }],
+  });
+  const body = $('.sbody', rec.el);
+  body.innerHTML = `${moneyField('amount', 'Số tiền', 0)}
+    ${left > 0 ? `<div class="chips wrap"><button class="chip" data-fill="${left}">Đủ mục tiêu tháng này (${money(left)})</button></div>` : ''}
+    <label class="fld"><span>Góp cho ai / việc gì (tùy chọn)</span><input data-k="note" list="cnl" autocomplete="off" placeholder="VD: Quỹ trẻ em, giúp bạn A" value=""><datalist id="cnl">${notes.map(n => `<option value="${esc(n)}">`).join('')}</datalist></label>
+    ${dateField('day', 'Ngày', today())}
+    <label class="fld"><span>Trừ từ tài khoản</span><select data-k="acc">${accOptions(+v.acc)}</select></label>`;
+  body.addEventListener('input', e => { const t = e.target, k2 = t.dataset && t.dataset.k; if (k2) v[k2] = k2 === 'amount' ? +digits(t.value) || 0 : t.value; });
+  body.addEventListener('change', e => { const k2 = e.target.dataset && e.target.dataset.k; if (k2 && k2 !== 'amount') v[k2] = e.target.value; });
+  body.addEventListener('click', e => {
+    const b = e.target.closest('[data-fill]'); if (!b) return;
+    v.amount = +b.dataset.fill; const f = $('[data-k=amount]', body); if (f) f.value = fmtNum(v.amount);
+  });
+  const a = $('[data-k=amount]', body); if (a) a.focus();
+}
+/* Màn hình chi tiết: tổng kết theo năm, biểu đồ, danh sách các lần góp và cài đặt mục tiêu. */
+function charityDialog() {
+  const cy = parts(today()).y; let y = cy, custom = false, showAll = false;
+  const rec = sheet({ title: 'Từ thiện', actions: [{ label: 'Đóng', kind: 'ghost' }, { label: '+ Ghi nhận', kind: 'primary', fn: () => { charityGive(); return false; } }] });
+  const body = $('.sbody', rec.el), PCTS = [1, 2, 3, 5, 10];
+  const draw = () => {
+    const top = body.scrollTop, c = S.charity, d = charityData(), st = charityYear(y), sk = charityStreak(), k = ymKey(today()), tg = charityTarget(k);
+    const list = d.list.filter(t => parts(t.day).y === y), shown = showAll ? list : list.slice(0, 20);
+    const isCustom = custom || (c.pct > 0 && !PCTS.includes(c.pct));
+    const goalSet = c.pct > 0 || c.min > 0;
+    body.innerHTML = `
+      <div class="pnav"><button class="sq" data-y="-1" aria-label="Năm trước">‹</button><div class="lab">Năm ${y}</div><button class="sq" data-y="1" aria-label="Năm sau" ${y >= cy + 1 ? 'disabled' : ''}>›</button></div>
+      <div class="chhero"><span class="lbl">Đã góp trong năm ${y}</span><div class="big">${money(st.total)}</div><div class="muted">${st.total > 0 ? `${st.n} lần • ${st.given}/12 tháng có góp${goalSet && st.met ? ` • ${st.met} tháng đạt mục tiêu` : ''}` : 'Năm này chưa ghi nhận khoản nào'}</div></div>
+      ${y === cy ? `<div class="cmonth">${charityProgress(k)}</div>` : ''}
+      ${charityChart(st, 90)}
+      <div>${kv('Trung bình mỗi tháng có góp', money(st.avg))}${kv('Tháng góp nhiều nhất', st.best ? `Tháng ${st.best.m} • ${money(st.best.sum)}` : '—')}${kv('Chuỗi tháng liên tiếp', sk.n > 0 ? `${sk.n} tháng${sk.done ? '' : ' (chưa ghi tháng này)'}` : '—')}${kv('Tổng từ trước đến nay', money(d.all))}</div>
+      <div class="sec" style="margin:4px 0 0"><h2>Mục tiêu hàng tháng</h2></div>
+      <div class="muted">Trích một phần thu nhập mỗi tháng. Tháng đã qua tính trên thu nhập đã ghi; tháng này và sau đó tính trên số lớn hơn giữa thu nhập đã ghi và thu nhập dự kiến (thêm ở tab Dự báo).</div>
+      <div class="chips wrap"><button class="chip ${!c.pct && !custom ? 'on' : ''}" data-pct="0">Không đặt %</button>${PCTS.map(n => `<button class="chip ${!custom && c.pct === n ? 'on' : ''}" data-pct="${n}">${n}%</button>`).join('')}<button class="chip ${isCustom ? 'on' : ''}" data-pct="x">Khác</button></div>
+      ${isCustom ? `<label class="fld"><span>Phần trăm thu nhập (VD 2,5)</span><input data-k="pct" inputmode="decimal" autocomplete="off" placeholder="VD: 2,5" value="${c.pct > 0 ? pctStr(c.pct) : ''}"></label>` : ''}
+      ${moneyField('min', 'Mức tối thiểu mỗi tháng (tùy chọn)', c.min)}
+      <div class="cest ${tg.t > 0 ? '' : 'muted'}">${tg.t > 0 ? `Mục tiêu tháng này: <b>${money(tg.t)}</b>${tg.base > 0 ? ` (thu nhập tính ${money(tg.base)})` : ''}` : goalSet ? 'Tháng này chưa có thu nhập nên chưa tính được phần trăm. Hãy ghi một khoản thu, thêm "Thu nhập dự kiến" ở tab Dự báo hoặc đặt mức tối thiểu.' : 'Chưa đặt mục tiêu. Bạn vẫn có thể ghi nhận các khoản đã góp.'}</div>
+      ${totalRem() > 0 ? '<div class="muted">Bạn đang có nợ nên một mức nhỏ đều đặn (khoảng 1–3% thu nhập) thường dễ giữ lâu dài hơn một khoản lớn rồi bỏ dở. Chọn mức nào tháng nào bạn cũng thấy thoải mái.</div>' : ''}
+      ${goalSet ? `<label class="check"><input type="checkbox" data-k="fc" ${c.fc ? 'checked' : ''}> Tính khoản từ thiện dự kiến vào Dự báo</label>` : ''}
+      <div class="sec" style="margin:8px 0 0"><h2>Các lần đã góp năm ${y}</h2></div>
+      ${list.length ? `<div>${shown.map(t => `<div class="line"><button class="lmain" data-edit="${t.id}"><span class="lname">${esc(t.note || 'Từ thiện')}</span><span class="lsub">${fmtDate(t.day)}${acc(t.accId) ? ' • ' + esc(acc(t.accId).name) : ''}</span></button><span class="lamt">${money(t.amount)}</span></div>`).join('')}</div>${list.length > shown.length ? `<button class="btn ghost block" data-all>Hiện tất cả ${list.length} lần</button>` : ''}` : '<div class="muted">Chưa có khoản nào trong năm này.</div>'}`;
+    body.scrollTop = top;
+  };
+  body.addEventListener('click', e => {
+    const b = e.target.closest('[data-y],[data-pct],[data-edit],[data-all]'); if (!b || b.disabled) return;
+    if (b.dataset.y) { y = Math.min(cy + 1, y + +b.dataset.y); showAll = false; draw(); }
+    else if (b.dataset.pct !== undefined) {
+      if (b.dataset.pct === 'x') { custom = true; draw(); const i = $('[data-k=pct]', body); if (i) i.focus(); }
+      else { custom = false; const n = +b.dataset.pct; commit(() => { S.charity.pct = n; }); }
+    }
+    else if (b.dataset.edit) { const t = S.txns.find(x => x.id === +b.dataset.edit); if (t) txnDialog(t); }
+    else if (b.dataset.all !== undefined) { showAll = true; draw(); }
+  });
+  body.addEventListener('change', e => {
+    const t = e.target, k = t.dataset && t.dataset.k; if (!k) return;
+    if (k === 'pct') {
+      const n = parseFloat(String(t.value).replace(',', '.')), v = isFinite(n) && n > 0 ? Math.min(100, Math.round(n * 10) / 10) : 0;
+      if (!v) custom = true; // để ô nhập mở sẵn
+      commit(() => { S.charity.pct = v; });
+    } else if (k === 'min') { const n = +digits(t.value) || 0; commit(() => { S.charity.min = n; }); }
+    else if (k === 'fc') { const on = t.checked; commit(() => { S.charity.fc = on; }); }
+  });
+  renderHooks.add(draw);
+  rec.onClose = () => renderHooks.delete(draw);
+  draw();
 }
 
 /* --- Lịch nợ --- */
@@ -1400,7 +1581,7 @@ function fcResult() {
   const x = ui.fcMonths, c = cashflow(x), cp = parts(c.cutoff);
   return `<div class="res">${kv('Tính đến hết', `tháng ${cp.m}/${cp.y}`)}
     ${kv(`Phải trả trong ${x} tháng tới`, money(c.total))}
-    ${c.dueSub ? `<div class="muted" style="margin:-4px 0 4px">Nợ ${money(c.dueDebt)} + gia hạn & chi định kỳ ${money(c.dueSub)}</div>` : ''}
+    ${c.dueSub || c.dueCha ? `<div class="muted" style="margin:-4px 0 4px">Nợ ${money(c.dueDebt)}${c.dueSub ? ` + gia hạn & chi định kỳ ${money(c.dueSub)}` : ''}${c.dueCha ? ` + từ thiện dự kiến ${money(c.dueCha)}` : ''}</div>` : ''}
     ${c.useInc ? kv('Thu nhập dự kiến', '+' + money(c.inc), 'pos') : ''}
     <div class="rbig ${c.after < 0 ? 'bad' : ''}"><span class="lbl">Tiền còn lại sau ${x} tháng</span><b>${money(c.after)}</b>${c.after < 0 ? `<span class="muted">Thiếu ${money(-c.after)}${c.useInc ? ' dù đã tính thu nhập dự kiến' : ' nếu không có thu nhập mới'}</span>` : ''}</div>
     ${c.lastRow ? kv(`Riêng tháng ${fmtYM(c.cutK)} phải trả`, money(c.lastRow.due)) : ''}
@@ -1413,7 +1594,7 @@ function fcRest() {
   const pk = c.rows.reduce((a, b) => (b.due > a.due ? b : a));
   const lastIn = c.rows.filter(r => r.inRange).length - 1;
   return `<section class="card"><h3>Dòng tiền từng tháng ${c.useInc ? '(có thu nhập dự kiến)' : '(nếu không có thu nhập mới)'}</h3><p class="muted" style="margin:-6px 0 8px">Tiền hiện có ${money(c.m)}. Phần tô màu là các tháng nằm trong ${ui.fcMonths} tháng đã chọn.</p>
-    <table class="ft"><thead><tr><th>Tháng</th><th>Phải trả</th><th>Còn lại</th></tr></thead><tbody>${c.rows.map((r, i) => `<tr class="${r.inRange ? 'in' : ''} ${i === lastIn ? 'cut' : ''}"><td>${fmtYM(r.k)}${r.sub ? `<small>${r.debt ? `nợ ${fmtNum(r.debt)} + ` : ''}định kỳ ${fmtNum(r.sub)}</small>` : ''}${r.inc ? `<small class="posn">+ thu nhập ${fmtNum(r.inc)}</small>` : ''}</td><td>${money(r.due)}</td><td class="${r.left < 0 ? 'neg' : ''}" style="${r.left < 0 ? 'font-weight:700' : ''}">${money(r.left)}</td></tr>`).join('')}</tbody></table></section>
+    <table class="ft"><thead><tr><th>Tháng</th><th>Phải trả</th><th>Còn lại</th></tr></thead><tbody>${c.rows.map((r, i) => `<tr class="${r.inRange ? 'in' : ''} ${i === lastIn ? 'cut' : ''}"><td>${fmtYM(r.k)}${r.sub || r.cha ? `<small>${[r.debt ? `nợ ${fmtNum(r.debt)}` : '', r.sub ? `định kỳ ${fmtNum(r.sub)}` : '', r.cha ? `từ thiện ${fmtNum(r.cha)}` : ''].filter(Boolean).join(' + ')}</small>` : ''}${r.inc ? `<small class="posn">+ thu nhập ${fmtNum(r.inc)}</small>` : ''}</td><td>${money(r.due)}</td><td class="${r.left < 0 ? 'neg' : ''}" style="${r.left < 0 ? 'font-weight:700' : ''}">${money(r.left)}</td></tr>`).join('')}</tbody></table></section>
   <section class="card"><h3>Phải trả mỗi tháng</h3><div class="chart">${c.rows.map(r => `<div class="col ${r.inRange ? '' : 'out'}"><span>${short(r.due)}</span><i style="height:${Math.max(2, Math.round(110 * r.due / max))}px"></i><span>${fmtYM(r.k)}</span></div>`).join('')}</div><p class="muted" style="margin-top:6px">Tháng nặng nhất: ${fmtYM(pk.k)} (${money(pk.due)})</p></section>`;
 }
 function incomeCard() {
@@ -1439,11 +1620,13 @@ function fcUpdate() {
 }
 
 const VIEWS = { dash: viewDash, debt: viewDebt, txn: viewTxn, fc: viewForecast };
+const renderHooks = new Set(); // hộp thoại đang mở cần vẽ lại sau mỗi lần dữ liệu đổi
 function render() {
   const view = $('#view'), same = view.dataset.tab === ui.tab, y = same ? window.scrollY : 0;
   view.dataset.tab = ui.tab; view.innerHTML = VIEWS[ui.tab]();
   $$('#nav button').forEach(b => { const on = b.dataset.tab === ui.tab; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   window.scrollTo(0, y);
+  renderHooks.forEach(f => f());
 }
 
 /* ====================== Sự kiện ====================== */
@@ -1502,6 +1685,8 @@ document.addEventListener('click', e => {
     case 'wipe': wipeFlow(); break;
     case 'search': ui.search = !ui.search; ui.limit = 60; if (!ui.search) { ui.q = ''; ui.qcat = ''; } render(); window.scrollTo(0, 0); if (ui.search) { const q = $('#qBox'); if (q) q.focus(); } break;
     case 'budget': budgetDialog(); break;
+    case 'charOpen': charityDialog(); break;
+    case 'charGive': charityGive(); break;
     case 'goBudget': ui.tab = 'txn'; ui.range = 'month'; ui.anchor = today(); ui.search = false; render(); window.scrollTo(0, 0); break;
     case 'quick': {
       const q = ui.quick[+el.dataset.i]; if (!q || !acc(q.accId) || Date.now() - (ui.lastQuick || 0) < 700) break;
@@ -1555,5 +1740,5 @@ if (location.protocol.startsWith('http') && 'serviceWorker' in navigator) {
 }
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 render();
-if (location.search.includes('debug')) window.__app = { get S() { return S; }, ui, render, cashflow, lastClose: () => lastClose }; // chỉ để kiểm thử
+if (location.search.includes('debug')) window.__app = { get S() { return S; }, ui, render, cashflow, renderHooks, charityTarget, charityYear, charityStreak, charityData, lastClose: () => lastClose }; // chỉ để kiểm thử
 })();
