@@ -41,7 +41,7 @@ body {
   background: var(--bg); color: var(--ink);
   font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   touch-action: manipulation;
 }
 [hidden] { display: none !important; }
@@ -76,6 +76,8 @@ b { font-weight: 650; }
 }
 .nw { white-space: nowrap; }
 .hdr h1 { font-size: 24px; font-weight: 750; letter-spacing: -.3px; }
+.hdr { flex-wrap: wrap; gap: 8px 12px; }
+.hdr .row { margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
 .sec { display: flex; align-items: center; justify-content: space-between; margin: 24px 0 10px; min-height: 36px; }
 .sec h2 { font-size: 17px; font-weight: 700; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; margin-bottom: 12px; box-shadow: var(--shadow); }
@@ -100,6 +102,10 @@ b { font-weight: 650; }
 .btn.danger { background: var(--danger-soft); color: var(--danger); }
 .btn.block { width: 100%; }
 .btn.sm { min-height: 40px; padding: 0 14px; font-size: 14px; }
+/* Nút/chip/nhãn: chỉ xuống dòng ở khoảng trắng (không bẻ giữa từ), nút nhỏ không bị bóp hẹp trong hàng flex */
+.btn, .pay, .chip, .link, .seg button, .sq, .tot, .lamt, .ok-tag, .nw { overflow-wrap: normal; word-break: normal; }
+.btn.sm, .pay, .link, .tot, .lamt, .ok-tag, .nw, .sq { flex: none; white-space: nowrap; }
+.between > .btn.sm { margin-left: auto; }
 .btn:disabled { opacity: .4; cursor: not-allowed; }
 .btn:active, .item:active, .chip:active, .phead:active { filter: brightness(.95); }
 .link { border: 0; background: none; color: var(--primary); font-weight: 650; min-height: 44px; padding: 0 6px; }
@@ -215,7 +221,7 @@ table.ft { width: 100%; border-collapse: collapse; font-size: 14px; }
 .grab { width: 40px; height: 4px; border-radius: 4px; background: var(--line); margin: 8px auto 0; flex: none; }
 .shead { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 6px 20px; flex: none; }
 .shead h2 { font-size: 18px; font-weight: 700; }
-.x { width: 44px; height: 44px; border: 0; background: none; font-size: 18px; color: var(--muted); }
+.x { flex: none; width: 44px; height: 44px; border: 0; background: none; font-size: 18px; color: var(--muted); }
 .sbody { padding: 4px 20px 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; flex: 1; -webkit-overflow-scrolling: touch; }
 .sfoot { display: flex; gap: 10px; padding: 10px 20px calc(14px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); flex: none; }
 .sfoot { flex-wrap: wrap; }

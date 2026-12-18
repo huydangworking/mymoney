@@ -26,6 +26,7 @@ const today = () => { const n = new Date(); return dayOf(n.getFullYear(), n.getM
 const dayFromMs = ms => { const n = new Date(ms); return dayOf(n.getFullYear(), n.getMonth() + 1, n.getDate()); };
 const dow = day => new Date(day * DAY).getUTCDay();
 const fmtDate = day => { const p = parts(day); return `${p.d}/${p.m}/${p.y}`; };
+const dt = day => `<span class="nw">${fmtDate(day)}</span>`; // ngày không bị gãy dòng
 const pad = n => String(n).padStart(2, '0');
 const isoOf = day => { const p = parts(day); return `${p.y}-${pad(p.m)}-${pad(p.d)}`; };
 const fromIso = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m ? dayOf(+m[1], +m[2], +m[3]) : null; };
@@ -628,7 +629,7 @@ function adjDialog(d, presetId, parent) {
     if (pl.rows.length) {
       const delta = sum(pl.rows, r => r.to - r.from);
       h = `<div class="lbl" style="margin-bottom:4px">Xem trước • ${pl.rows.length} kỳ thay đổi</div>` +
-        pl.rows.slice(0, 8).map(r => `<div class="kv"><span>${fmtDate(r.ins.day)}</span><b>${fmtNum(r.from)} → ${r.to ? fmtNum(r.to) + 'đ' : 'xóa kỳ'}</b></div>`).join('') +
+        pl.rows.slice(0, 8).map(r => `<div class="kv"><span>${dt(r.ins.day)}</span><b>${fmtNum(r.from)} → ${r.to ? fmtNum(r.to) + 'đ' : 'xóa kỳ'}</b></div>`).join('') +
         (pl.rows.length > 8 ? `<div class="muted">… và ${pl.rows.length - 8} kỳ nữa</div>` : '') +
         `<div class="kv" style="border-top:1px solid var(--line);margin-top:4px"><span>Nợ còn lại</span><b>${fmtNum(tot0)} → ${fmtNum(tot0 + delta)}đ</b></div>`;
     }
@@ -698,7 +699,7 @@ function buyDialog(presetId) {
   const sumEl = document.createElement('div'); sumEl.className = 'fsum'; $('.sfoot', rec.el).prepend(sumEl);
   const upd = () => {
     const rows = planBuy(v), box = $('#bprev', body);
-    box.innerHTML = rows.length ? `<div class="lbl" style="margin-bottom:4px">Xem trước • ${rows.length} kỳ</div>` + rows.slice(0, 8).map(r => `<div class="kv"><span>${fmtDate(r.day)}</span><b>${r.ins ? fmtNum(r.from) + ' → ' : 'kỳ mới '}${fmtNum(r.to)}đ</b></div>`).join('') + (rows.length > 8 ? `<div class="muted">… và ${rows.length - 8} kỳ nữa</div>` : '') : '';
+    box.innerHTML = rows.length ? `<div class="lbl" style="margin-bottom:4px">Xem trước • ${rows.length} kỳ</div>` + rows.slice(0, 8).map(r => `<div class="kv"><span>${dt(r.day)}</span><b>${r.ins ? fmtNum(r.from) + ' → ' : 'kỳ mới '}${fmtNum(r.to)}đ</b></div>`).join('') + (rows.length > 8 ? `<div class="muted">… và ${rows.length - 8} kỳ nữa</div>` : '') : '';
     sumEl.textContent = rows.length ? `Cộng ${money(+v.amount)} vào ${rows.length} kỳ, kỳ cuối ${fmtDate(rows[rows.length - 1].day)}` : 'Nhập số tiền và số kỳ để xem kết quả';
     btn.disabled = !rows.length;
   };
@@ -1101,7 +1102,7 @@ function todoItems() {
 }
 function todoCard(items) {
   const row = it => {
-    if (it.kind === 'debt') return `<div class="line"><div class="lmain"><span class="lname">Trả nợ ${fmtDate(it.day)}</span><span class="lsub ${it.day < today() ? 'neg' : ''}"><b>${money(it.total)}</b> • ${it.n} khoản • ${dueLabel(it.day).toLowerCase()}</span></div><button class="pay" data-act="payDay" data-day="${it.day}">Trả</button></div>`;
+    if (it.kind === 'debt') return `<div class="line"><div class="lmain"><span class="lname">Trả nợ ${dt(it.day)}</span><span class="lsub ${it.day < today() ? 'neg' : ''}"><b>${money(it.total)}</b> • ${it.n} khoản • ${dueLabel(it.day).toLowerCase()}</span></div><button class="pay" data-act="payDay" data-day="${it.day}">Trả</button></div>`;
     if (it.kind === 'sub') return `<div class="line"><div class="lmain"><span class="lname">${esc(it.s.name)}</span><span class="lsub ${it.s.nextDay < today() ? 'neg' : ''}"><b>${money(it.s.amount)}</b> • ${it.s.bought === false ? 'cần thanh toán' : 'gia hạn'} • ${dueLabel(it.s.nextDay).toLowerCase()}</span></div><button class="pay" data-act="renewSub" data-id="${it.s.id}">Gia hạn</button></div>`;
     return `<div class="line"><div class="lmain"><span class="lname">Sao lưu dữ liệu</span><span class="lsub">${S.meta.lastBackup ? 'Đã hơn 30 ngày chưa sao lưu' : 'Bạn chưa sao lưu lần nào'}</span></div><button class="pay soft" data-act="snooze">Để sau</button><button class="pay" data-act="backup">Sao lưu</button></div>`;
   };
@@ -1111,7 +1112,7 @@ function todoCard(items) {
 /* Thẻ "Gia hạn phần mềm" nằm ngay Tổng quan để luôn thấy. */
 function subLine(s) {
   const d = s.nextDay - today(), near = d <= 30;
-  return `<div class="line"><button class="lmain" data-act="editSub" data-id="${s.id}"><span class="lname">${esc(s.name)}</span><span class="lsub ${d < 0 ? 'neg' : ''}">${fmtDate(s.nextDay)} • ${dueLabel(s.nextDay)} • ${perLabel(s.period)}${s.bought === false ? ' • chưa trả' : ''}</span></button><span class="lamt">${money(s.amount)}</span><button class="pay ${near ? '' : 'soft'}" data-act="renewSub" data-id="${s.id}" aria-label="Gia hạn ${esc(s.name)}">Gia hạn</button></div>`;
+  return `<div class="line"><button class="lmain" data-act="editSub" data-id="${s.id}"><span class="lname">${esc(s.name)}</span><span class="lsub ${d < 0 ? 'neg' : ''}">${dt(s.nextDay)} • ${dueLabel(s.nextDay)} • ${perLabel(s.period)}${s.bought === false ? ' • chưa trả' : ''}</span></button><span class="lamt">${money(s.amount)}</span><button class="pay ${near ? '' : 'soft'}" data-act="renewSub" data-id="${s.id}" aria-label="Gia hạn ${esc(s.name)}">Gia hạn</button></div>`;
 }
 function subsCard() {
   if (!S.subs.length) {
@@ -1303,10 +1304,10 @@ function charityDialog() {
       ${isCustom ? `<label class="fld"><span>Phần trăm thu nhập (VD 2,5)</span><input data-k="pct" inputmode="decimal" autocomplete="off" placeholder="VD: 2,5" value="${c.pct > 0 ? pctStr(c.pct) : ''}"></label>` : ''}
       ${moneyField('min', 'Mức tối thiểu mỗi tháng (tùy chọn)', c.min)}
       <div class="cest ${tg.t > 0 ? '' : 'muted'}">${tg.t > 0 ? `Mục tiêu tháng này: <b>${money(tg.t)}</b>${tg.base > 0 ? ` (thu nhập tính ${money(tg.base)})` : ''}` : goalSet ? 'Tháng này chưa có thu nhập nên chưa tính được phần trăm. Hãy ghi một khoản thu, thêm "Thu nhập dự kiến" ở tab Dự báo hoặc đặt mức tối thiểu.' : 'Chưa đặt mục tiêu. Bạn vẫn có thể ghi nhận các khoản đã góp.'}</div>
-      ${totalRem() > 0 ? '<div class="muted">Bạn đang có nợ nên một mức nhỏ đều đặn (khoảng 1–3% thu nhập) thường dễ giữ lâu dài hơn một khoản lớn rồi bỏ dở. Chọn mức nào tháng nào bạn cũng thấy thoải mái.</div>' : ''}
+      ${totalRem() > 0 ? '<div class="muted">Bạn đang có nợ nên một mức nhỏ đều đặn (khoảng 1 đến 3% thu nhập) thường dễ giữ lâu dài hơn một khoản lớn rồi bỏ dở. Chọn mức nào tháng nào bạn cũng thấy thoải mái.</div>' : ''}
       ${goalSet ? `<label class="check"><input type="checkbox" data-k="fc" ${c.fc ? 'checked' : ''}> Tính khoản từ thiện dự kiến vào Dự báo</label>` : ''}
       <div class="sec" style="margin:8px 0 0"><h2>Các lần đã góp năm ${y}</h2></div>
-      ${list.length ? `<div>${shown.map(t => `<div class="line"><button class="lmain" data-edit="${t.id}"><span class="lname">${esc(t.note || 'Từ thiện')}</span><span class="lsub">${fmtDate(t.day)}${acc(t.accId) ? ' • ' + esc(acc(t.accId).name) : ''}</span></button><span class="lamt">${money(t.amount)}</span></div>`).join('')}</div>${list.length > shown.length ? `<button class="btn ghost block" data-all>Hiện tất cả ${list.length} lần</button>` : ''}` : '<div class="muted">Chưa có khoản nào trong năm này.</div>'}`;
+      ${list.length ? `<div>${shown.map(t => `<div class="line"><button class="lmain" data-edit="${t.id}"><span class="lname">${esc(t.note || 'Từ thiện')}</span><span class="lsub">${dt(t.day)}${acc(t.accId) ? ' • ' + esc(acc(t.accId).name) : ''}</span></button><span class="lamt">${money(t.amount)}</span></div>`).join('')}</div>${list.length > shown.length ? `<button class="btn ghost block" data-all>Hiện tất cả ${list.length} lần</button>` : ''}` : '<div class="muted">Chưa có khoản nào trong năm này.</div>'}`;
     body.scrollTop = top;
   };
   body.addEventListener('click', e => {
@@ -1337,7 +1338,7 @@ function charityDialog() {
 function insLine(i, withName) {
   const paid = paidAmt(i), r = Math.max(0, i.amount - paid), done = r === 0;
   const over = !done && i.day < today();
-  const title = withName ? esc(debtName(i.debtId)) : fmtDate(i.day);
+  const title = withName ? esc(debtName(i.debtId)) : dt(i.day);
   let sub = '';
   if (done) sub = withName ? '' : 'Đã trả';
   else if (paid > 0) sub = `Đã trả ${money(paid)} / ${money(i.amount)}`;
@@ -1351,7 +1352,7 @@ function pcard(key, cls, head, body) {
 function periodCard(day, items, isNext) {
   const rem = sum(items, remOf), done = rem === 0, over = !done && day < today();
   const unpaid = items.filter(i => remOf(i) > 0);
-  const head = `<div class="top"><div class="grow"><div class="t1">${fmtDate(day)}</div><div class="t2 ${over ? 'neg' : ''}">${done ? 'Đã trả' : dueLabel(day)}</div></div><div class="tot">${done ? '✓' : money(rem)}</div>${CHEV}</div>`;
+  const head = `<div class="top"><div class="grow"><div class="t1">${dt(day)}</div><div class="t2 ${over ? 'neg' : ''}">${done ? 'Đã trả' : dueLabel(day)}</div></div><div class="tot">${done ? '✓' : money(rem)}</div>${CHEV}</div>`;
   const body = items.map(i => insLine(i, true)).join('') + (unpaid.length > 1 ? `<div class="pfoot"><button class="btn block" data-act="payDay" data-day="${day}">Trả cả kỳ (${money(rem)})</button></div>` : '');
   return pcard('d' + day, isNext ? 'next' : over ? 'over' : '', head, body);
 }
@@ -1373,7 +1374,7 @@ function viewDebt() {
     h += byDebtStats().map(({ d, list, sched, paid, rem: r }) => {
       const un = list.filter(i => remOf(i) > 0).sort((a, b) => a.day - b.day), dn = list.filter(i => remOf(i) === 0).sort((a, b) => a.day - b.day);
       const nxt = un[0], pct = sched ? Math.round(paid / sched * 100) : 0;
-      const head = `<div class="top"><div class="grow"><div class="t1">${esc(d.name)}</div><div class="t2">${nxt ? `Kỳ tới ${fmtDate(nxt.day)} • ${money(remOf(nxt))}` : list.length ? 'Đã trả hết' : 'Chưa có kỳ nào'}</div></div><div class="tot">${money(r)}</div>${CHEV}</div><div class="prog"><i style="width:${pct}%"></i></div><div class="t2" style="margin-top:4px">Đã trả ${pct}% • ${dn.length}/${list.length} kỳ</div>`;
+      const head = `<div class="top"><div class="grow"><div class="t1">${esc(d.name)}</div><div class="t2">${nxt ? `Kỳ tới ${dt(nxt.day)} • ${money(remOf(nxt))}` : list.length ? 'Đã trả hết' : 'Chưa có kỳ nào'}</div></div><div class="tot">${money(r)}</div>${CHEV}</div><div class="prog"><i style="width:${pct}%"></i></div><div class="t2" style="margin-top:4px">Đã trả ${pct}% • ${dn.length}/${list.length} kỳ</div>`;
       const body = un.map(i => insLine(i, false)).join('') + (dn.length ? pcard('p' + d.id, '', `<div class="top"><div class="grow"><div class="t2">Đã trả ${dn.length} kỳ</div></div>${CHEV}</div>`, dn.map(i => insLine(i, false)).join('')) : '') + `<div class="pfoot"><button class="btn ghost" data-act="adjDebt" data-id="${d.id}">Điều chỉnh nhiều kỳ</button><button class="btn ghost" data-act="editDebt" data-id="${d.id}">Sửa / thêm kỳ</button></div>`;
       return pcard('b' + d.id, '', head, body);
     }).join('');
