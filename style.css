@@ -155,7 +155,7 @@ b { font-weight: 650; }
 .prog { height: 8px; background: var(--line); border-radius: 99px; overflow: hidden; margin-top: 10px; }
 .prog > i { display: block; height: 100%; background: var(--primary); border-radius: 99px; }
 .pfoot { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.pfoot .btn { flex: 1 1 140px; padding: 0 12px; }
+.pfoot .btn { flex: 1 1 auto; padding: 0 12px; }
 .sumline { color: var(--muted); font-size: 14px; margin: -4px 0 12px; }
 
 /* Danh sách thu chi */
@@ -198,7 +198,7 @@ textarea.notebox {
 table.ft { width: 100%; border-collapse: collapse; font-size: 14px; }
 .ft th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; padding: 4px 0 6px; }
 .ft td { padding: 9px 0; border-top: 1px solid var(--line); vertical-align: top; }
-.ft td:not(:first-child), .ft th:not(:first-child) { text-align: right; white-space: nowrap; }
+.ft td:not(:first-child), .ft th:not(:first-child) { text-align: right; white-space: nowrap; padding-left: 14px; }
 .ft tr.in td { background: var(--primary-soft); }
 .ft tr.in td:first-child { padding-left: 8px; border-radius: 8px 0 0 8px; }
 .ft tr.in td:last-child { padding-right: 8px; border-radius: 0 8px 8px 0; }
@@ -313,3 +313,15 @@ input[type=checkbox], input[type=radio] { width: 22px; height: 22px; accent-colo
 .cmonth { padding: 2px 0; }
 .cest { padding: 2px 0; }
 .cest b { font-weight: 750; }
+
+/* Nút và nhãn luôn một dòng, nhãn quá dài thì cắt bằng dấu ... thay vì xuống dòng lệch nhau */
+.btn, .pay, .link, .seg button { white-space: nowrap; }
+.pfoot .btn, .sfoot .btn { white-space: nowrap; }
+.chip { white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.seg button { padding: 0 4px; font-size: 15px; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 330px) {
+  .line { gap: 6px; }
+  .pay { min-width: 52px; padding: 0 8px; }
+  .lamt { font-size: 14.5px; }
+  .lname { font-size: 15px; }
+}
