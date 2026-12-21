@@ -75,7 +75,7 @@ const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '
 /* ====================== Dữ liệu ====================== */
 const CHAR = 'Từ thiện';
 const DEFAULT_CATS = ['Đầu tư', 'Sinh hoạt', 'Sức khỏe', 'Tiêu sản', 'Công việc', 'Đi chơi', CHAR, 'Khác'];
-const empty = () => ({ ver: 2, nextId: 1, accounts: [], debts: [], ins: [], txns: [], subs: [], incomes: [], budgets: {}, adjLog: [], cats: [], notes: {}, last: {}, charity: { pct: 0, min: 0, fc: false }, hiddenCats: [], hideQuick: [], meta: { created: Date.now() } });
+const empty = () => ({ ver: 2, nextId: 1, accounts: [], debts: [], ins: [], txns: [], subs: [], incomes: [], budgets: {}, adjLog: [], cats: [], notes: {}, last: {}, charity: { pct: 0, min: 0, fc: false, ref: 0 }, hiddenCats: [], hideQuick: [], meta: { created: Date.now() } });
 
 /* Nâng cấp dữ liệu từ bản cũ: "đã trả" nay được suy ra từ các khoản trả (giao dịch DEBT_PAY). */
 function migrate(o) {
@@ -93,8 +93,8 @@ function migrate(o) {
   ['accounts', 'debts', 'ins', 'txns', 'subs', 'incomes', 'adjLog', 'cats'].forEach(k => { if (!Array.isArray(r[k])) r[k] = []; });
   ['budgets', 'notes', 'last', 'meta'].forEach(k => { if (!r[k] || typeof r[k] !== 'object' || Array.isArray(r[k])) r[k] = {}; });
   if (!r.meta.created) r.meta.created = Date.now();
-  const ch = r.charity, pc = ch && +ch.pct, mn = ch && +ch.min;
-  r.charity = { pct: pc > 0 && isFinite(pc) ? Math.min(100, Math.round(pc * 10) / 10) : 0, min: mn > 0 && isFinite(mn) ? Math.round(mn) : 0, fc: !!(ch && ch.fc) };
+  const ch = r.charity, pc = ch && +ch.pct, mn = ch && +ch.min, rf = ch && +ch.ref;
+  r.charity = { pct: pc > 0 && isFinite(pc) ? Math.min(100, Math.round(pc * 10) / 10) : 0, min: mn > 0 && isFinite(mn) ? Math.min(1e12, Math.round(mn)) : 0, fc: !!(ch && ch.fc), ref: rf > 0 && isFinite(rf) ? Math.min(1e12, Math.round(rf)) : 0 };
   r.cats = [...new Set(r.cats.filter(c => typeof c === 'string').map(c => c.replace(/\s+/g, ' ').trim().slice(0, 24)))]
     .filter(c => c && !DEFAULT_CATS.some(d => norm(d) === norm(c))); // danh mục tự tạo không trùng tên danh mục có sẵn
   ['hiddenCats', 'hideQuick'].forEach(k => { r[k] = Array.isArray(r[k]) ? r[k].filter(x => typeof x === 'string') : []; });
@@ -1300,20 +1300,35 @@ function expIncome(k, curMonth) {
   }
   return tot;
 }
-/* Thu nhập làm cơ sở tính mục tiêu: tháng đã qua = thu nhập thực tế; từ tháng này trở đi = số lớn hơn giữa thực tế và dự kiến. */
-function charityBase(k) {
-  const cur = ymKey(today()), act = charityData().inc.get(k) || 0;
-  return k < cur ? act : Math.max(act, expIncome(k, k === cur));
+/* Thu nhập đã ghi của tháng gần nhất (tính đến tháng này), dùng làm ước tính khi chưa có thu nhập dự kiến. */
+function lastIncome() {
+  const cur = ymKey(today()); let bk = 0, bv = 0;
+  for (const [k, v] of charityData().inc) if (k <= cur && k > bk && v > 0) { bk = k; bv = v; }
+  return bv;
 }
+/* Cơ sở tính mục tiêu. Tháng đã qua = thu nhập thực tế. Từ tháng này trở đi = số lớn nhất trong: thực tế, dự kiến (tab Dự báo),
+   "thu nhập để tính" do người dùng tự nhập, hoặc, chỉ khi chưa có hai số sau, thu nhập tháng gần nhất đã ghi.
+   src cho biết con số lấy từ đâu để giải thích cho người dùng. */
+function charityBaseInfo(k) {
+  const cur = ymKey(today()), act = charityData().inc.get(k) || 0;
+  if (k < cur) return { base: act, src: act > 0 ? 'act' : '' };
+  const exp = expIncome(k, k === cur), ref = S.charity.ref > 0 ? S.charity.ref : 0, last = ref || exp ? 0 : lastIncome(); // chỉ đoán theo tháng gần nhất khi chưa có số nào khác
+  const cand = [['act', act], ['exp', exp], ['ref', ref], ['last', last]];
+  let best = { base: 0, src: '' };
+  for (const [src, v] of cand) if (v > best.base) best = { base: v, src };
+  return best;
+}
+const charityBase = k => charityBaseInfo(k).base;
 /* Mục tiêu từ thiện của tháng k: % thu nhập (làm tròn lên nghìn đồng), không thấp hơn mức tối thiểu nếu có đặt. */
 function charityTarget(k) {
   const c = S.charity;
-  if (!(c.pct > 0) && !(c.min > 0)) return { t: 0, base: 0 };
-  const base = charityBase(k);
+  if (!(c.pct > 0) && !(c.min > 0)) return { t: 0, base: 0, src: '' };
+  const bi = charityBaseInfo(k), base = bi.base;
   let t = c.pct > 0 ? Math.ceil(base * Math.round(c.pct * 10) / 1e6) * 1000 : 0;
   if (c.min > 0) t = Math.max(t, c.min);
-  return { t, base: c.pct > 0 ? base : 0 };
+  return { t, base: c.pct > 0 ? base : 0, src: c.pct > 0 ? bi.src : '' };
 }
+const SRC = { act: 'thu nhập đã ghi', exp: 'thu nhập dự kiến', ref: 'thu nhập bạn nhập để tính', last: 'thu nhập tháng gần nhất đã ghi' };
 function charityYear(y) {
   const d = charityData(), cur = ymKey(today()), months = [];
   let total = 0, n = 0, given = 0, met = 0, best = null;
@@ -1340,9 +1355,9 @@ function charityChart(st, h) {
 }
 function charityProgress(k) {
   const cur = charityGiven(k), tg = charityTarget(k), t = tg.t, c = S.charity;
-  if (!(t > 0)) return `<div class="muted">${cur > 0 ? `Tháng này bạn đã góp ${money(cur)}. ` : ''}Chưa đặt mục tiêu hàng tháng.</div>`;
+  if (!(t > 0)) return `<div class="muted">${cur > 0 ? `Tháng này bạn đã góp ${money(cur)}. ` : ''}${c.pct > 0 ? `Đã chọn ${pctStr(c.pct)}% nhưng chưa có thu nhập để tính. Bấm "Chi tiết" rồi nhập "Thu nhập mỗi tháng để tính".` : 'Chưa đặt mục tiêu hàng tháng.'}</div>`;
   const pct = Math.min(100, Math.round(cur / t * 100)), done = cur >= t;
-  const why = c.pct > 0 && tg.base > 0 ? `${pctStr(c.pct)}% của thu nhập ${money(tg.base)}${c.min > 0 && t === c.min && Math.ceil(tg.base * Math.round(c.pct * 10) / 1e6) * 1000 < c.min ? ' (đang dùng mức tối thiểu)' : ''}` : c.min > 0 && t === c.min ? 'mức tối thiểu bạn đặt' : '';
+  const why = c.pct > 0 && tg.base > 0 ? `${pctStr(c.pct)}% của ${SRC[tg.src] || 'thu nhập'} ${money(tg.base)}${c.min > 0 && t === c.min && Math.ceil(tg.base * Math.round(c.pct * 10) / 1e6) * 1000 < c.min ? ' (đang dùng mức tối thiểu)' : ''}` : c.min > 0 && t === c.min ? 'mức tối thiểu bạn đặt' : '';
   return `<div class="between"><b>Tháng này</b><span class="${done ? 'pos' : 'muted'}"><b>${money(cur)}</b> / ${money(t)}</span></div>
     <div class="bar cha ${done ? 'met' : ''}"><i style="width:${Math.max(cur > 0 ? 3 : 0, pct)}%"></i></div>
     <div class="muted" style="margin-top:4px">${done ? `Đã đủ mục tiêu${cur > t ? `, góp vượt ${money(cur - t)}` : ''} 💛` : `Còn ${money(t - cur)} nữa là đủ mục tiêu`}${why ? ` • ${why}` : ''}</div>`;
@@ -1354,7 +1369,7 @@ function charityCard() {
   }
   if (!ui.charInit) { ui.charInit = true; ui.open.add('charity'); }
   const cur = charityGiven(k), tg = charityTarget(k).t, y = parts(t0).y, st = charityYear(y), sk = charityStreak();
-  const t2 = tg > 0 ? `Tháng này ${short(cur)} / ${short(tg)}${cur >= tg ? ' ✓' : ''}` : cur > 0 ? `Tháng này đã góp ${short(cur)}` : 'Tháng này chưa ghi nhận';
+  const t2 = tg > 0 ? `Tháng này ${short(cur)} / ${short(tg)}${cur >= tg ? ' ✓' : ''}` : cur > 0 ? `Tháng này đã góp ${short(cur)}` : c.pct > 0 ? `Mục tiêu ${pctStr(c.pct)}% • cần nhập thu nhập` : 'Tháng này chưa ghi nhận';
   const head = `<div class="top"><div class="grow"><div class="t1">Từ thiện</div><div class="t2">${t2}</div></div>${st.total > 0 ? `<div class="tot">${short(st.total)}</div>` : ''}${CHEV}</div>`;
   const body = `<div style="padding-top:10px">${charityProgress(k)}</div>${charityChart(st, 56)}
     <p class="muted" style="margin:2px 0 0">${st.total > 0 ? `Năm ${y}: đã góp <b>${money(st.total)}</b> qua ${st.given} tháng` : `Năm ${y} chưa ghi nhận khoản nào`}${sk.n > 0 ? ` • chuỗi ${sk.n} tháng${sk.done ? '' : ' (chưa ghi tháng này)'}` : ''}</p>
@@ -1400,7 +1415,7 @@ function charityDialog() {
   const rec = sheet({ title: 'Từ thiện', actions: [{ label: 'Đóng', kind: 'ghost' }, { label: '+ Ghi nhận', kind: 'primary', fn: () => { charityGive(); return false; } }] });
   const body = $('.sbody', rec.el), PCTS = [1, 2, 3, 5, 10];
   const draw = () => {
-    const top = body.scrollTop, c = S.charity, d = charityData(), st = charityYear(y), sk = charityStreak(), k = ymKey(today()), tg = charityTarget(k);
+    const top = body.scrollTop, c = S.charity, d = charityData(), st = charityYear(y), sk = charityStreak(), k = ymKey(today()), tg = charityTarget(k), bi = charityBaseInfo(k);
     const list = d.list.filter(t => parts(t.day).y === y), shown = showAll ? list : list.slice(0, 20);
     const isCustom = custom || (c.pct > 0 && !PCTS.includes(c.pct));
     const goalSet = c.pct > 0 || c.min > 0;
@@ -1411,11 +1426,14 @@ function charityDialog() {
       ${charityChart(st, 90)}
       <div>${kv('Trung bình mỗi tháng có góp', money(st.avg))}${kv('Tháng góp nhiều nhất', st.best ? `Tháng ${st.best.m} • ${money(st.best.sum)}` : '—')}${kv('Chuỗi tháng liên tiếp', sk.n > 0 ? `${sk.n} tháng${sk.done ? '' : ' (chưa ghi tháng này)'}` : '—')}${kv('Tổng từ trước đến nay', money(d.all))}</div>
       <div class="sec" style="margin:4px 0 0"><h2>Mục tiêu hàng tháng</h2></div>
-      <div class="muted">Trích một phần thu nhập mỗi tháng. Tháng đã qua tính trên thu nhập đã ghi; tháng này và sau đó tính trên số lớn hơn giữa thu nhập đã ghi và thu nhập dự kiến (thêm ở tab Dự báo).</div>
+      <div class="muted">Trích một phần thu nhập mỗi tháng. Tháng đã qua tính trên thu nhập đã ghi. Tháng này và các tháng sau tính trên số lớn nhất giữa thu nhập đã ghi, thu nhập dự kiến (tab Dự báo) và số ước chừng bạn nhập bên dưới.</div>
       <div class="chips wrap"><button class="chip ${!c.pct && !custom ? 'on' : ''}" data-pct="0">Không đặt %</button>${PCTS.map(n => `<button class="chip ${!custom && c.pct === n ? 'on' : ''}" data-pct="${n}">${n}%</button>`).join('')}<button class="chip ${isCustom ? 'on' : ''}" data-pct="x">Khác</button></div>
       ${isCustom ? `<label class="fld"><span>Phần trăm thu nhập (VD 2,5)</span><input data-k="pct" inputmode="decimal" autocomplete="off" placeholder="VD: 2,5" value="${c.pct > 0 ? pctStr(c.pct) : ''}"></label>` : ''}
+      <div class="cest ${tg.t > 0 ? '' : 'muted'}">${tg.t > 0 ? `Mục tiêu tháng này: <b>${money(tg.t)}</b>${tg.base > 0 ? ` (${pctStr(c.pct)}% của ${SRC[tg.src] || 'thu nhập'} ${money(tg.base)})` : ''}` : goalSet ? 'Chưa có thu nhập nào để tính phần trăm. Nhập "Thu nhập mỗi tháng để tính" ở trên, hoặc ghi một khoản thu, hoặc thêm "Thu nhập dự kiến" ở tab Dự báo.' : 'Chưa đặt mục tiêu. Chọn một mức % ở trên để xem số tiền. Bạn vẫn có thể ghi nhận các khoản đã góp.'}</div>
+      ${bi.base > 0 ? `<div class="muted cprev">Theo ${SRC[bi.src] || 'thu nhập'} ${money(bi.base)}: ${[1, 2, 3, 5].map(n => `<span class="nw">${n}% ≈ ${money(Math.ceil(bi.base * n * 10 / 1e6) * 1000)}</span>`).join(' • ')}</div>` : ''}
+      ${moneyField('ref', 'Thu nhập mỗi tháng để tính (ước chừng, tùy chọn)', c.ref)}
+      <div class="muted">Chưa ghi thu nhập hay chưa biết chắc tháng này nhận bao nhiêu? Nhập số ước chừng để app tính ngay. Nếu thu nhập đã ghi hoặc dự kiến cao hơn thì app dùng số cao hơn.</div>
       ${moneyField('min', 'Mức tối thiểu mỗi tháng (tùy chọn)', c.min)}
-      <div class="cest ${tg.t > 0 ? '' : 'muted'}">${tg.t > 0 ? `Mục tiêu tháng này: <b>${money(tg.t)}</b>${tg.base > 0 ? ` (thu nhập tính ${money(tg.base)})` : ''}` : goalSet ? 'Tháng này chưa có thu nhập nên chưa tính được phần trăm. Hãy ghi một khoản thu, thêm "Thu nhập dự kiến" ở tab Dự báo hoặc đặt mức tối thiểu.' : 'Chưa đặt mục tiêu. Bạn vẫn có thể ghi nhận các khoản đã góp.'}</div>
       ${totalRem() > 0 ? '<div class="muted">Bạn đang có nợ nên một mức nhỏ đều đặn (khoảng 1 đến 3% thu nhập) thường dễ giữ lâu dài hơn một khoản lớn rồi bỏ dở. Chọn mức nào tháng nào bạn cũng thấy thoải mái.</div>' : ''}
       ${goalSet ? `<label class="check"><input type="checkbox" data-k="fc" ${c.fc ? 'checked' : ''}> Tính khoản từ thiện dự kiến vào Dự báo</label>` : ''}
       <div class="sec" style="margin:8px 0 0"><h2>Các lần đã góp năm ${y}</h2></div>
@@ -1438,7 +1456,8 @@ function charityDialog() {
       const n = parseFloat(String(t.value).replace(',', '.')), v = isFinite(n) && n > 0 ? Math.min(100, Math.round(n * 10) / 10) : 0;
       if (!v) custom = true; // để ô nhập mở sẵn
       commit(() => { S.charity.pct = v; });
-    } else if (k === 'min') { const n = +digits(t.value) || 0; commit(() => { S.charity.min = n; }); }
+    } else if (k === 'ref') { const n = +digits(t.value) || 0; commit(() => { S.charity.ref = n; }); }
+    else if (k === 'min') { const n = +digits(t.value) || 0; commit(() => { S.charity.min = n; }); }
     else if (k === 'fc') { const on = t.checked; commit(() => { S.charity.fc = on; }); }
   });
   renderHooks.add(draw);
