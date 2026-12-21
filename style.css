@@ -325,3 +325,8 @@ input[type=checkbox], input[type=radio] { width: 22px; height: 22px; accent-colo
   .lamt { font-size: 14.5px; }
   .lname { font-size: 15px; }
 }
+
+/* Quản lý danh mục */
+.line.dim { opacity: .55; }
+.pay.dng { color: var(--danger); }
+.line .pay + .pay { margin-left: 4px; }
