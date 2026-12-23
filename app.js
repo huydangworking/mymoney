@@ -1163,7 +1163,7 @@ function viewDash() {
     h += `<section class="card"><div class="empty"><b>Chào mừng đến MyMoney</b>Bắt đầu bằng cách thêm tài khoản (ví, ngân hàng) với số dư hiện tại, sau đó thêm các khoản nợ nếu có.</div>
       <button class="btn block" data-act="addAcc">+ Thêm tài khoản</button><button class="btn ghost block" style="margin-top:8px" data-act="addDebt">+ Thêm khoản nợ</button></section>`;
   }
-  if (sf) h += `<section class="card warn"><b>⚠️ Có nguy cơ thiếu tiền</b><p style="margin-top:6px">Đến ngày ${fmtDate(sf.day)}, tổng nợ cộng dồn ${money(sf.cum)} vượt tiền đang có ${money(m)}, thiếu ${money(sf.short)} (chưa tính thu nhập sắp tới).</p></section>`;
+  if (sf) h += `<section class="card warn"><b>Có nguy cơ thiếu tiền</b><p style="margin-top:6px">Đến ngày ${fmtDate(sf.day)}, tổng nợ cộng dồn ${money(sf.cum)} vượt tiền đang có ${money(m)}, thiếu ${money(sf.short)} (chưa tính thu nhập sắp tới).</p></section>`;
   const todo = todoItems();
   if (todo.length) h += todoCard(todo);
   if (nx && nx.day - t0 > 3) {
@@ -1397,7 +1397,7 @@ function charityProgress(k) {
   const why = c.pct > 0 && tg.base > 0 ? `${pctStr(c.pct)}% của ${SRC[tg.src] || 'thu nhập'} ${money(tg.base)}${c.min > 0 && t === c.min && Math.ceil(tg.base * Math.round(c.pct * 10) / 1e6) * 1000 < c.min ? ' (đang dùng mức tối thiểu)' : ''}` : c.min > 0 && t === c.min ? 'mức tối thiểu bạn đặt' : '';
   return `<div class="between"><b>Tháng này</b><span class="${done ? 'pos' : 'muted'}"><b>${money(cur)}</b> / ${money(t)}</span></div>
     <div class="bar cha ${done ? 'met' : ''}"><i style="width:${Math.max(cur > 0 ? 3 : 0, pct)}%"></i></div>
-    <div class="muted" style="margin-top:4px">${done ? `Đã đủ mục tiêu${cur > t ? `, góp vượt ${money(cur - t)}` : ''} 💛` : `Còn ${money(t - cur)} nữa là đủ mục tiêu`}${why ? ` • ${why}` : ''}</div>`;
+    <div class="muted" style="margin-top:4px">${done ? `Đã đủ mục tiêu${cur > t ? `, góp vượt ${money(cur - t)}` : ''} ` : `Còn ${money(t - cur)} nữa là đủ mục tiêu`}${why ? ` • ${why}` : ''}</div>`;
 }
 function charityCard() {
   const c = S.charity, d = charityData(), t0 = today(), k = ymKey(t0);
@@ -1428,7 +1428,7 @@ function charityGive() {
         if (amount <= 0) { toast('Hãy nhập số tiền'); return false; }
         const t = { type: 'EXPENSE', amount, accId: +v.acc, toAccId: null, cat: CHAR, note: v.note.trim(), day: fromIso(v.day) ?? today(), insId: null };
         saveTxn(null, t, true);
-        toast(`Cảm ơn bạn 💛 Đã ghi nhận ${money(amount)}`, { label: 'Hoàn tác', fn: () => deleteTxn(t) });
+        toast(`Cảm ơn bạn Đã ghi nhận ${money(amount)}`, { label: 'Hoàn tác', fn: () => deleteTxn(t) });
       },
     }],
   });
@@ -1539,7 +1539,7 @@ function viewDebt() {
   let h = `<header class="hdr"><h1>Lịch nợ</h1><div class="row"><button class="btn sm ghost" data-act="buy">Mua trả góp</button><button class="btn sm" data-act="addDebt">+ Khoản nợ</button></div></header>`;
   if (!S.debts.length) return h + adjLogCard() + `<section class="card"><div class="empty"><b>Chưa có khoản nợ nào</b>Thêm khoản nợ, app sẽ tự sinh lịch trả hằng tháng. Nợ đổi số tiền theo giai đoạn thì chia thành nhiều đợt.</div><button class="btn block" data-act="addDebt">+ Thêm khoản nợ</button></section>`;
   if (!ui.openInit) { ui.openInit = true; if (nx) ui.open.add('d' + nx.day); }
-  h += `<p class="sumline">Còn phải trả <b>${money(rem)}</b>${fd ? ` • đến ${fmtDate(fd)}` : ' • đã hết nợ 🎉'}</p>
+  h += `<p class="sumline">Còn phải trả <b>${money(rem)}</b>${fd ? ` • đến ${fmtDate(fd)}` : ' • đã hết nợ'}</p>
     <div class="seg"><button class="${ui.debtMode === 'period' ? 'on' : ''}" data-act="dmode" data-m="period">Theo kỳ</button><button class="${ui.debtMode === 'debt' ? 'on' : ''}" data-act="dmode" data-m="debt">Theo khoản nợ</button></div>`;
   if (ui.debtMode === 'period') {
     const by = new Map();
@@ -1702,7 +1702,7 @@ function txnList(list, s, e) {
     const items = byDay.get(day);
     if (ui.range !== 'day') {
       const ds = dsum(day);
-      h += `<div class="dayh"><button class="dtitle" data-act="dayNote" data-day="${day}">${dayLabel(day)}<small>${S.notes[day] ? '📝' : '✎'}</small></button><span class="dnet">${ds.inc ? '+' + short(ds.inc) + ' ' : ''}${ds.exp ? '-' + short(ds.exp) : ''}</span></div>`;
+      h += `<div class="dayh"><button class="dtitle" data-act="dayNote" data-day="${day}">${dayLabel(day)}<small>${S.notes[day] ? '' : '✎'}</small></button><span class="dnet">${ds.inc ? '+' + short(ds.inc) + ' ' : ''}${ds.exp ? '-' + short(ds.exp) : ''}</span></div>`;
       if (S.notes[day]) h += `<div class="dnote">${esc(S.notes[day])}</div>`;
     }
     if (items.length) h += '<div class="list">' + items.map(txRow).join('') + '</div>';
