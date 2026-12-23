@@ -27,3 +27,11 @@ Tab Dự báo → Cài đặt: **Sao lưu (tải file)** và **Khôi phục từ
 
 ## Kiểm thử
 Có kịch bản Playwright mô phỏng người dùng (cảm ứng, nhiều cỡ màn hình, dữ liệu lớn); trang `?debug` mở `window.__app` cho việc đó.
+
+## Dùng trên máy tính (web)
+
+- Mở đúng đường link GitHub Pages bằng Chrome/Edge/Firefox. Cửa sổ rộng từ 1000px trở lên sẽ có menu bên trái, nội dung rộng hơn, danh sách chia hai cột. Cửa sổ hẹp hơn tự về giao diện điện thoại.
+- Phím tắt: `1`-`4` chuyển trang, `N` thêm giao dịch, `/` tìm giao dịch, `Esc` đóng hộp thoại. Phím tắt không chạy khi đang gõ chữ hoặc đang mở hộp thoại.
+- Dữ liệu lưu riêng trong từng trình duyệt trên từng máy. Để chuyển từ điện thoại sang máy tính: trên điện thoại bấm "Sao lưu" (Dự báo), gửi file sang máy tính, rồi trên web bấm "Khôi phục".
+- Mở app ở nhiều tab: tab nào lưu thì các tab còn lại tự nạp lại dữ liệu mới.
+- Xóa dữ liệu duyệt web (cookies/site data) sẽ xóa luôn dữ liệu app, nên hãy sao lưu định kỳ.

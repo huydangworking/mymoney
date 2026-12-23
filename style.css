@@ -330,3 +330,50 @@ input[type=checkbox], input[type=radio] { width: 22px; height: 22px; accent-colo
 .line.dim { opacity: .55; }
 .pay.dng { color: var(--danger); }
 .line .pay + .pay { margin-left: 4px; }
+
+/* ===== Bàn phím & trỏ chuột (mọi cỡ màn hình) ===== */
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+#view:focus-visible { outline: none; }
+@media (hover: hover) and (pointer: fine) {
+  .btn:not(:disabled):hover { filter: brightness(1.07); }
+  .btn.ghost:not(:disabled):hover, .sq:hover { background: var(--line); }
+  .btn.danger:not(:disabled):hover { filter: brightness(.97); }
+  .item:hover, .phead:hover { background: color-mix(in srgb, var(--line) 45%, transparent); }
+  .chip:hover { border-color: var(--primary); }
+  .link:hover { text-decoration: underline; }
+  .seg button:not(.on):hover { color: var(--ink); }
+  #nav button:not(.on):hover { background: color-mix(in srgb, var(--line) 55%, transparent); }
+  .pay:hover { filter: brightness(1.07); }
+}
+
+/* ===== Màn hình máy tính: menu bên trái, nội dung rộng, danh sách chia hai cột ===== */
+@media (min-width: 1000px) {
+  body { padding-left: 240px; }
+  #nav {
+    top: 0; right: auto; bottom: 0; width: 240px; flex-direction: column; justify-content: flex-start; gap: 4px;
+    border-top: 0; border-right: 1px solid var(--line); padding: 22px 14px 18px;
+  }
+  #nav::before { content: "MyMoney"; font-size: 22px; font-weight: 800; letter-spacing: -.4px; color: var(--primary); padding: 0 12px 18px; }
+  #nav::after {
+    content: "Phím tắt\A 1 - 4: chuyển trang\A N: thêm giao dịch\A /: tìm giao dịch\A Esc: đóng hộp thoại";
+    white-space: pre-line; margin-top: auto; padding: 14px 12px 0; font-size: 12px; line-height: 1.7; color: var(--muted); border-top: 1px solid var(--line);
+  }
+  #nav button { flex: none; width: 100%; height: 48px; flex-direction: row; justify-content: flex-start; gap: 12px; padding: 0 14px; border-radius: 12px; font-size: 15px; }
+  #nav button.on { background: var(--primary-soft); }
+  #view { max-width: 980px; padding: 0 36px 56px; }
+  .hdr { margin: 0 -36px 10px; padding: 22px 36px 10px; }
+  .hdr h1 { font-size: 28px; }
+  .card { padding: 20px; }
+  .hero { padding: 24px 22px; }
+  .big { font-size: 40px; }
+  #toast { bottom: 28px; left: calc(50% + 120px); }
+  /* Lịch nợ: các kỳ sắp xếp hai cột, kỳ đang mở rộng hết hàng */
+  #view[data-tab=debt] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; align-items: start; }
+  #view[data-tab=debt] > :not(.pcard), #view[data-tab=debt] > .pcard.open { grid-column: 1 / -1; }
+  /* Danh sách (tài khoản, giao dịch theo ngày, kết quả tìm kiếm): hai cột */
+  #view .list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: stretch; }
+  .sheet { max-width: 600px; }
+}
+@media (min-width: 1400px) {
+  #view { max-width: 1060px; }
+}

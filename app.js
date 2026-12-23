@@ -488,6 +488,18 @@ window.addEventListener('popstate', () => {
   const top = sheets[sheets.length - 1]; if (top) top.close(true);
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheets.length) sheets[sheets.length - 1].close(); });
+/* Phím tắt cho máy tính: 1-4 chuyển trang, N thêm giao dịch, / tìm giao dịch. Không chạy khi đang gõ chữ hoặc đang mở hộp thoại. */
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || sheets.length) return;
+  const el = e.target; if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+  const tabs = ['dash', 'debt', 'txn', 'fc'], i = '1234'.indexOf(e.key);
+  if (i >= 0 && e.key.length === 1) { e.preventDefault(); const b = document.querySelector(`#nav [data-tab=${tabs[i]}]`); if (b) b.click(); }
+  else if (e.key === 'n' || e.key === 'N') { e.preventDefault(); txnDialog(null, ui.tab === 'txn' && ui.range === 'day' ? ui.anchor : undefined); }
+  else if (e.key === '/') {
+    e.preventDefault(); if (ui.tab !== 'txn') { const b = document.querySelector('#nav [data-tab=txn]'); if (b) b.click(); }
+    if (!ui.search) { const s = document.querySelector('[data-act=search]'); if (s) s.click(); } else { const q = document.getElementById('qBox'); if (q) q.focus(); }
+  }
+});
 const cancel = { label: 'Hủy', kind: 'ghost' };
 function confirmDlg(title, text, label, fn) {
   sheet({ title, body: `<p>${esc(text)}</p>`, actions: [cancel, { label, kind: 'danger', fn }] });
@@ -1897,6 +1909,13 @@ document.addEventListener('change', e => {
   if (t.id === 'qCat') { ui.qcat = t.value; ui.limit = 60; $('#sres').innerHTML = searchResults(); return; }
   if (t.id === 'fcInc') { S.meta.fcInc = t.checked; rev++; save(); fcUpdate(); }
   if (t.id === 'dayNote') { setNote(+t.dataset.day, t.value); toast('Đã lưu ghi chú'); }
+});
+/* Mở app ở nhiều tab/cửa sổ: khi tab khác lưu dữ liệu, tab này nạp lại để lần lưu sau không ghi đè mất thay đổi. */
+window.addEventListener('storage', e => {
+  if (e.storageArea !== localStorage || (e.key !== KEY && e.key !== null)) return;
+  S = load(); rev++;
+  [...sheets].reverse().forEach(r => r.close());
+  render(); toast('Dữ liệu vừa được cập nhật từ cửa sổ khác của app');
 });
 document.addEventListener('visibilitychange', () => { // qua ngày mới khi app vẫn mở
   if (document.hidden) return;
