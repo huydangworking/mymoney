@@ -466,7 +466,7 @@ function sheet({ title, body = '', actions = [], onMount }) {
   const rec = { el, closed: false };
   rec.close = fromPop => {
     if (rec.closed) return;
-    rec.closed = true; lastClose = Date.now(); el.remove();
+    rec.closed = true; lastClose = Date.now(); el.remove(); closeDp();
     if (rec.onClose) rec.onClose();
     const i = sheets.indexOf(rec); if (i >= 0) sheets.splice(i, 1);
     document.documentElement.classList.toggle('lock', sheets.length > 0);
@@ -537,8 +537,84 @@ const moneyField = (key, label, val, extra = '') =>
   `<label class="fld"><span>${esc(label)}</span><input data-money data-k="${key}" inputmode="numeric" autocomplete="off" placeholder="0" class="mi" ${extra} value="${val > 0 ? fmtNum(val) : ''}"></label>`;
 const textField = (key, label, val, ph = '') =>
   `<label class="fld"><span>${esc(label)}</span><input data-k="${key}" maxlength="60" autocomplete="off" placeholder="${esc(ph)}" value="${esc(val)}"></label>`;
+const CAL_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>';
 const dateField = (key, label, day) =>
-  `<label class="fld"><span>${esc(label)}</span><input type="date" data-k="${key}" value="${isoOf(day)}"></label>`;
+  `<div class="fld"><span>${esc(label)}</span><input type="hidden" data-k="${key}" data-date value="${isoOf(day)}"><button type="button" class="dpbtn" data-dp aria-haspopup="dialog" aria-label="${esc(label)}: chọn ngày"><span class="dpt">${fmtDate(day)}</span>${CAL_SVG}</button></div>`;
+/* Bộ chọn ngày riêng (lịch đơn giản, bắt đầu từ T2), thay cho lịch mặc định của trình duyệt. */
+const setDateVal = (input, iso) => {
+  input.value = iso;
+  const d = fromIso(iso), t = input.parentElement && input.parentElement.querySelector('.dpt');
+  if (t && d != null) t.textContent = fmtDate(d);
+};
+let dp = null;
+function closeDp(refocus) {
+  if (!dp) return;
+  const b = dp.btn; dp.el.remove(); dp = null;
+  if (refocus && b.isConnected) b.focus();
+}
+function placeDp() {
+  if (!dp) return;
+  const r = dp.btn.getBoundingClientRect(), w = dp.el.offsetWidth, h = dp.el.offsetHeight, gap = 4, pad = 8;
+  let top = r.bottom + gap; if (top + h > innerHeight - pad) top = Math.max(pad, r.top - h - gap);
+  let left = Math.min(r.left, innerWidth - w - pad); left = Math.max(pad, left);
+  dp.el.style.top = top + 'px'; dp.el.style.left = left + 'px';
+}
+function drawDp(focusDay) {
+  const { y, m, input } = dp, sel = fromIso(input.value), t = today(), first = dayOf(y, m, 1), lead = (dow(first) + 6) % 7, n = monthEnd(first) - first + 1;
+  const fd = focusDay != null ? focusDay : (sel != null && ymKey(sel) === y * 100 + m ? sel : ymKey(t) === y * 100 + m ? t : first);
+  let cells = '<span></span>'.repeat(lead);
+  for (let i = 0; i < n; i++) {
+    const d = first + i;
+    cells += `<button type="button" class="dpd${d === sel ? ' on' : ''}${d === t ? ' today' : ''}" data-dpd="${d}" tabindex="${d === fd ? 0 : -1}"${d === sel ? ' aria-pressed="true"' : ''} aria-label="${d === t ? 'Hôm nay, ' : ''}${fmtDate(d)}">${i + 1}</button>`;
+  }
+  const arrow = dir => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${dir < 0 ? 'M15 6l-6 6 6 6' : 'M9 6l6 6-6 6'}"/></svg>`;
+  dp.el.innerHTML = `<div class="dph"><button type="button" class="dpn" data-dpm="-1" aria-label="Tháng trước">${arrow(-1)}</button><b aria-live="polite">Tháng ${m}/${y}</b><button type="button" class="dpn" data-dpm="1" aria-label="Tháng sau">${arrow(1)}</button></div>` +
+    `<div class="dpw">${['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map(x => `<span>${x}</span>`).join('')}</div><div class="dpg">${cells}</div><button type="button" class="dptoday" data-dptoday>Hôm nay</button>`;
+  placeDp();
+}
+function openDp(btn) {
+  const input = btn.parentElement.querySelector('[data-date]'); if (!input) return;
+  closeDp();
+  const cur = fromIso(input.value) ?? today(), p = parts(cur);
+  const el = document.createElement('div'); el.className = 'dp'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Chọn ngày');
+  document.body.appendChild(el);
+  dp = { el, input, btn, y: p.y, m: p.m };
+  drawDp(cur);
+  const c = $('.dpd[tabindex="0"]', el); if (c) c.focus();
+}
+function pickDp(day) {
+  const { input } = dp;
+  setDateVal(input, isoOf(day)); closeDp(true);
+  input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true }));
+}
+function moveDp(day) { // chuyển ô đang chọn bằng bàn phím, sang tháng khác nếu cần
+  const p = parts(day);
+  if (p.y !== dp.y || p.m !== dp.m) { dp.y = p.y; dp.m = p.m; drawDp(day); } else $$('.dpd', dp.el).forEach(b => { b.tabIndex = +b.dataset.dpd === day ? 0 : -1; });
+  const b = $(`.dpd[data-dpd="${day}"]`, dp.el); if (b) b.focus();
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-dp]');
+  if (b) { e.preventDefault(); if (dp && dp.btn === b) closeDp(); else openDp(b); return; }
+  if (!dp || !dp.el.contains(e.target)) return;
+  const x = e.target.closest('button'); if (!x) return;
+  if (x.dataset.dpd) pickDp(+x.dataset.dpd);
+  else if (x.dataset.dptoday !== undefined) pickDp(today());
+  else if (x.dataset.dpm) { const q = parts(addMonths(dayOf(dp.y, dp.m, 1), +x.dataset.dpm)); dp.y = q.y; dp.m = q.m; drawDp(); }
+});
+document.addEventListener('pointerdown', e => { if (dp && !dp.el.contains(e.target) && !dp.btn.contains(e.target)) closeDp(); }, true);
+document.addEventListener('keydown', e => {
+  if (!dp) return;
+  if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); closeDp(true); return; }
+  if (!dp.el.contains(document.activeElement)) return;
+  const a = document.activeElement, cur = a && a.dataset && a.dataset.dpd ? +a.dataset.dpd : null; if (cur == null) return;
+  const K = { ArrowLeft: cur - 1, ArrowRight: cur + 1, ArrowUp: cur - 7, ArrowDown: cur + 7, PageUp: addMonths(cur, e.shiftKey ? -12 : -1), PageDown: addMonths(cur, e.shiftKey ? 12 : 1),
+    Home: cur - ((dow(cur) + 6) % 7), End: cur + 6 - ((dow(cur) + 6) % 7) };
+  if (K[e.key] != null && K[e.key] >= 0 && K[e.key] <= DMAX) { e.preventDefault(); moveDp(K[e.key]); }
+  else if (e.key === 'Tab') closeDp();
+}, true);
+document.addEventListener('change', e => { const t = e.target; if (t.matches && t.matches('[data-date]')) setDateVal(t, t.value); });
+window.addEventListener('resize', () => placeDp());
+document.addEventListener('scroll', () => placeDp(), true);
 const accOptions = sel => S.accounts.map(a => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
 function values(el) {
   const v = {};
@@ -962,7 +1038,7 @@ function subDialog(s) {
   body.addEventListener('input', e => {
     const t = e.target, k = t.dataset && t.dataset.k; if (!k) return;
     if (k === 'amount') v.amount = numD(t.value) || 0;
-    else if (k === 'cper') { t.value = digits(t.value).slice(0, 3); v.period = Math.min(120, +t.value || 0); if (!v.touched) { v.day = isoOf(defDay()); const d = $('[data-k=day]', body); if (d) d.value = v.day; $('#shint', body).textContent = hint(); } }
+    else if (k === 'cper') { t.value = digits(t.value).slice(0, 3); v.period = Math.min(120, +t.value || 0); if (!v.touched) { v.day = isoOf(defDay()); const d = $('[data-k=day]', body); if (d) setDateVal(d, v.day); $('#shint', body).textContent = hint(); } }
     else v[k] = t.value;
   });
   body.addEventListener('change', e => {
