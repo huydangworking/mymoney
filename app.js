@@ -1158,6 +1158,7 @@ function viewDash() {
   let h = `<header class="hdr"><h1>Tổng quan</h1></header>
   <section class="card hero"><span class="lbl">Tổng tiền</span><div class="big">${money(m)}</div>
     <div class="two"><div><span class="lbl">Nợ còn lại</span><b>${money(rem)}</b></div><div><span class="lbl">Tiền ròng (tiền − nợ)</span><b class="${m - rem < 0 ? 'neg' : ''}">${money(m - rem)}</b></div></div></section>`;
+  h += '<div class="cols dash"><div>';
   if (!S.accounts.length && !S.debts.length && !S.txns.length) {
     h += `<section class="card"><div class="empty"><b>Chào mừng đến MyMoney</b>Bắt đầu bằng cách thêm tài khoản (ví, ngân hàng) với số dư hiện tại, sau đó thêm các khoản nợ nếu có.</div>
       <button class="btn block" data-act="addAcc">+ Thêm tài khoản</button><button class="btn ghost block" style="margin-top:8px" data-act="addDebt">+ Thêm khoản nợ</button></section>`;
@@ -1171,16 +1172,16 @@ function viewDash() {
       <div style="margin:10px 0 12px">${nx.items.map(i => kv(esc(debtName(i.debtId)), money(remOf(i)))).join('')}</div>
       <button class="btn block" data-act="payDay" data-day="${nx.day}">Trả kỳ này</button></section>`;
   }
-  h += subsCard() + dashBudget() + charityCard();
+  let side = subsCard() + dashBudget() + charityCard();
   if (fd != null) {
     const mo = monthsBetween(t0, fd);
-    h += `<section class="card between"><div><span class="lbl">Dự kiến hết nợ</span><b>${fmtDate(fd)}</b></div><span class="muted">${mo <= 0 ? 'trong tháng này' : `còn khoảng ${mo} tháng`}</span></section>`;
+    side += `<section class="card between"><div><span class="lbl">Dự kiến hết nợ</span><b>${fmtDate(fd)}</b></div><span class="muted">${mo <= 0 ? 'trong tháng này' : `còn khoảng ${mo} tháng`}</span></section>`;
   }
   const ts = dayStats(t0, t0);
-  if (S.accounts.length) h += `<button class="item" data-act="goToday" style="margin-bottom:12px"><span class="grow"><span class="lbl">Hôm nay</span><b class="${ts.inc > 0 ? 'pos' : ''}">${sg(ts.inc, '+')}</b> <span class="muted">thu</span> &nbsp; <b class="${ts.exp > 0 ? 'neg' : ''}">${sg(ts.exp, '-')}</b> <span class="muted">chi</span></span><span class="muted">Xem ›</span></button>`;
+  if (S.accounts.length) side += `<button class="item" data-act="goToday" style="margin-bottom:12px"><span class="grow"><span class="lbl">Hôm nay</span><b class="${ts.inc > 0 ? 'pos' : ''}">${sg(ts.inc, '+')}</b> <span class="muted">thu</span> &nbsp; <b class="${ts.exp > 0 ? 'neg' : ''}">${sg(ts.exp, '-')}</b> <span class="muted">chi</span></span><span class="muted">Xem ›</span></button>`;
   h += `<div class="sec"><h2>Tài khoản</h2><button class="link" data-act="addAcc">+ Thêm</button></div><div class="list">` +
     S.accounts.map(a => `<button class="item" data-act="editAcc" data-id="${a.id}"><span class="grow">${esc(a.name)}${a.include ? '' : '<span class="muted" style="display:block">Không tính vào tổng</span>'}</span><span class="amt ${a.balance < 0 ? 'neg' : ''}">${money(a.balance)}</span></button>`).join('') + '</div>';
-  return h;
+  return h + `</div><aside>${side}</aside></div>`;
 }
 
 /* ====================== Danh mục: thêm / sửa tên / xóa / ẩn ====================== */
@@ -1666,6 +1667,7 @@ function viewTxn() {
   const isNow = ui.range === 'day' ? ui.anchor === today() : today() >= s && today() <= e;
   const quick = quickList(); ui.quick = quick;
   let h = `<header class="hdr"><h1>Thu chi</h1><div class="row"><button class="sq" data-act="search" aria-label="Tìm kiếm">${SEARCH_SVG}</button>${isNow ? '' : '<button class="btn sm ghost" data-act="rToday">Hôm nay</button>'}<button class="btn sm" data-act="addTxn">+ Thêm</button></div></header>`;
+  h += '<div class="cols txn"><aside>';
   if (quick.length) h += `<div class="quick"><span class="lbl">Ghi nhanh hôm nay</span><div class="chips">${quick.map((q, i) => `<button class="chip" data-act="quick" data-i="${i}">${esc(q.note || q.cat)} <small>${q.type === 'INCOME' ? '+' : ''}${short(q.amount)}</small></button>`).join('')}</div></div>`;
   h += `<div class="seg">${[['day', 'Ngày'], ['week', 'Tuần'], ['month', 'Tháng'], ['year', 'Năm']].map(([k, l]) => `<button class="${ui.range === k ? 'on' : ''}" data-act="range" data-r="${k}">${l}</button>`).join('')}</div>
   <div class="pnav"><button class="sq" data-act="rPrev" aria-label="Trước">‹</button><div class="lab">${esc(label)}</div><button class="sq" data-act="rNext" aria-label="Sau">›</button></div>
@@ -1683,7 +1685,7 @@ function viewTxn() {
     if (ui.range === 'month') h += budgetCard(s, e);
     if (inc.length) h += `<section class="card"><h3>Thu theo danh mục</h3>${inc.map(([c, v]) => `<div class="cbar"><div class="between"><span>${esc(c)}</span><b>${money(v)}</b></div><div class="bar inc"><i style="width:${Math.max(3, Math.round(v / inc[0][1] * 100))}%"></i></div></div>`).join('')}</section>`;
   }
-  return h + `<div id="tlist">${txnList(list, s, e)}</div>`;
+  return h + `</aside><div><div id="tlist">${txnList(list, s, e)}</div></div></div>`;
 }
 const curList = () => { const [s, e] = range(); return [S.txns.filter(t => t.day >= s && t.day <= e).sort((a, b) => b.day - a.day || b.created - a.created), s, e]; };
 /* Danh sách theo ngày (gồm cả ngày chỉ có ghi chú), phân trang. */
@@ -1786,11 +1788,12 @@ function incomeCard() {
 function viewForecast() {
   const x = ui.fcMonths, stats = byDebtStats().filter(s => s.rem > 0), tr = totalRem();
   let h = `<header class="hdr"><h1>Dự báo</h1></header>
-  <section class="card" id="fcCard"><h3>Sau bao nhiêu tháng?</h3>
+  <div class="cols fc"><aside><section class="card" id="fcCard"><h3>Sau bao nhiêu tháng?</h3>
     <div class="chips fit" id="fcChips">${[1, 3, 6, 12].map(n => `<button class="chip ${n === x ? 'on' : ''}" data-act="fcSet" data-n="${n}" aria-label="${n} tháng">${n}</button>`).join('')}</div>
     <label class="fcother"><span>Hoặc nhập số tháng khác</span><span class="row"><input id="fcIn" inputmode="numeric" value="${x}" aria-label="Số tháng"><span>tháng</span></span></label>
-    <div id="fcRes">${fcResult()}</div></section>${incomeCard()}<div id="fcRest">${fcRest()}</div>`;
+    <div id="fcRes">${fcResult()}</div></section>${incomeCard()}</aside><div><div id="fcRest">${fcRest()}</div>`;
   if (stats.length) h += `<section class="card"><h3>Nợ còn lại theo khoản</h3>${stats.sort((a, b) => b.rem - a.rem).map(s => `<div class="cbar"><div class="between"><span>${esc(s.d.name)}</span><b>${money(s.rem)}</b></div><div class="bar"><i style="width:${Math.max(3, Math.round(s.rem / Math.max(1, tr) * 100))}%"></i></div></div>`).join('')}</section>`;
+  h += '</div></div>';
   h += `<div class="sec"><h2>Cài đặt</h2></div><section class="card"><p class="muted" style="margin-bottom:12px">Dữ liệu chỉ nằm trong trình duyệt trên thiết bị này, không gửi đi đâu. Xóa dữ liệu duyệt web, gỡ app hoặc đổi máy sẽ làm mất dữ liệu.</p><button class="btn ghost block" data-act="cats" style="margin-bottom:10px">Danh mục & gợi ý ghi nhanh</button><div class="pfoot" style="margin:0 0 8px"><button class="btn ghost" data-act="backup">Sao lưu</button><button class="btn ghost" data-act="import">Khôi phục</button></div><input type="file" id="impFile" accept=".json,application/json" hidden><p class="muted" style="margin-bottom:12px">${S.meta.lastBackup ? 'Sao lưu gần nhất: ' + fmtDate(dayFromMs(S.meta.lastBackup)) : 'Chưa sao lưu lần nào.'}</p><button class="btn danger block" data-act="wipe">Xóa toàn bộ dữ liệu</button></section>`;
   return h;
 }
@@ -1924,9 +1927,6 @@ document.addEventListener('visibilitychange', () => { // qua ngày mới khi app
 });
 
 /* ====================== Khởi động ====================== */
-if (location.protocol.startsWith('http') && 'serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js').catch(() => { /* vẫn chạy được khi không có SW */ });
-}
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 render();
 if (location.search.includes('debug')) window.__app = { get S() { return S; }, ui, render, cashflow, renderHooks, charityTarget, charityYear, charityStreak, charityData, lastClose: () => lastClose }; // chỉ để kiểm thử

@@ -1,6 +1,6 @@
-# MyMoney (PWA)
+# MyMoney (web)
 
-Ứng dụng quản lý tiền cá nhân chạy trên trình duyệt điện thoại, cài được như app. Không cần máy chủ, không tải thư viện ngoài.
+Ứng dụng web quản lý tiền cá nhân cho trình duyệt máy tính. Không cần máy chủ, không tải thư viện ngoài.
 
 ## Tính năng
 - **Tổng quan**: tổng tiền các tài khoản, nợ còn lại, kỳ trả tiếp theo, cảnh báo thiếu tiền và thẻ **Gia hạn phần mềm** (đã mua rồi / chưa mua, chu kỳ 1-3-6 tháng, 1 năm, tuỳ chọn hoặc một lần; nút Gia hạn có thể trừ tài khoản và ghi vào Thu chi).
@@ -15,23 +15,15 @@
 1. Đẩy toàn bộ file trong thư mục này lên repo (file `index.html` nằm ở thư mục gốc của repo).
 2. Repo → Settings → Pages → Source: **Deploy from a branch** → Branch `main`, thư mục `/ (root)` → Save.
    (Gói miễn phí cần repo **Public**.)
-3. Sau ít phút mở `https://<tên-tài-khoản>.github.io/<tên-repo>/` bằng Chrome trên điện thoại → menu ⋮ → **Thêm vào màn hình chính**.
+3. Sau ít phút mở `https://<tên-tài-khoản>.github.io/<tên-repo>/` trên máy tính.
 
 ## Sao lưu
 Tab Dự báo → Cài đặt: **Sao lưu (tải file)** và **Khôi phục từ file**. Nên sao lưu định kỳ và giữ file ở nơi an toàn (Google Drive, email cho chính mình).
 
 ## Dữ liệu
-- Lưu trong bộ nhớ trình duyệt (localStorage) trên chính điện thoại, không gửi đi đâu.
-- Sẽ mất nếu xóa dữ liệu trang/gỡ app, hoặc đổi điện thoại. Không có sao lưu tự động.
-- Khi sửa code và đẩy bản mới, nếu app chưa cập nhật: mở lại 1–2 lần (service worker `mymoney-v5` ưu tiên mạng), hoặc đổi tên cache trong `sw.js`.
+- Lưu trong localStorage của trình duyệt, không gửi đi đâu, không tự sao lưu.
+- Xóa dữ liệu duyệt web sẽ mất dữ liệu app, nên hãy sao lưu định kỳ.
+- Mở ở nhiều tab: tab nào lưu thì các tab còn lại tự nạp lại.
 
-## Kiểm thử
-Có kịch bản Playwright mô phỏng người dùng (cảm ứng, nhiều cỡ màn hình, dữ liệu lớn); trang `?debug` mở `window.__app` cho việc đó.
-
-## Dùng trên máy tính (web)
-
-- Mở đúng đường link GitHub Pages bằng Chrome/Edge/Firefox. Cửa sổ rộng từ 1000px trở lên sẽ có menu bên trái, nội dung rộng hơn, danh sách chia hai cột. Cửa sổ hẹp hơn tự về giao diện điện thoại.
-- Phím tắt: `1`-`4` chuyển trang, `N` thêm giao dịch, `/` tìm giao dịch, `Esc` đóng hộp thoại. Phím tắt không chạy khi đang gõ chữ hoặc đang mở hộp thoại.
-- Dữ liệu lưu riêng trong từng trình duyệt trên từng máy. Để chuyển từ điện thoại sang máy tính: trên điện thoại bấm "Sao lưu" (Dự báo), gửi file sang máy tính, rồi trên web bấm "Khôi phục".
-- Mở app ở nhiều tab: tab nào lưu thì các tab còn lại tự nạp lại dữ liệu mới.
-- Xóa dữ liệu duyệt web (cookies/site data) sẽ xóa luôn dữ liệu app, nên hãy sao lưu định kỳ.
+## Phím tắt
+`1`-`4` chuyển trang, `N` thêm giao dịch, `/` tìm giao dịch, `Esc` đóng hộp thoại.
