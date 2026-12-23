@@ -12,7 +12,7 @@ const money = v => (v < 0 ? '-' : '') + fmtNum(v) + 'đ';
 const sg = (v, sign) => (v > 0 ? sign : '') + money(v); // chỉ thêm dấu khi có số tiền
 const short = v => {
   const a = Math.abs(v);
-  if (a >= 1e6) return (v / 1e6).toFixed(1).replace('.', ',') + 'tr';
+  if (a >= 999500) return (v / 1e6).toFixed(1).replace('.', ',') + 'tr';
   if (a >= 1e3) return Math.round(v / 1e3) + 'k';
   return String(v);
 };
@@ -92,6 +92,8 @@ function migrate(o) {
   const r = Object.assign(empty(), o);
   ['accounts', 'debts', 'ins', 'txns', 'subs', 'incomes', 'adjLog', 'cats'].forEach(k => { if (!Array.isArray(r[k])) r[k] = []; });
   ['budgets', 'notes', 'last', 'meta'].forEach(k => { if (!r[k] || typeof r[k] !== 'object' || Array.isArray(r[k])) r[k] = {}; });
+  r.incomes = r.incomes.filter(x => x && isFinite(x.nextDay)); // bỏ mục hỏng để app không bị treo
+  r.adjLog = r.adjLog.filter(x => x && Array.isArray(x.rows));
   if (!r.meta.created) r.meta.created = Date.now();
   const ch = r.charity, pc = ch && +ch.pct, mn = ch && +ch.min, rf = ch && +ch.ref;
   r.charity = { pct: pc > 0 && isFinite(pc) ? Math.min(100, Math.round(pc * 10) / 10) : 0, min: mn > 0 && isFinite(mn) ? Math.min(1e12, Math.round(mn)) : 0, fc: !!(ch && ch.fc), ref: rf > 0 && isFinite(rf) ? Math.min(1e12, Math.round(rf)) : 0,
@@ -116,6 +118,7 @@ function validateData(d) {
   if (!d.ins.every(a => a && num(a.id) && num(a.debtId) && num(a.day) && num(a.amount))) return 'File lỗi: dữ liệu các kỳ nợ không hợp lệ';
   if (!d.txns.every(a => a && num(a.id) && num(a.amount) && num(a.day) && typeof a.type === 'string')) return 'File lỗi: dữ liệu giao dịch không hợp lệ';
   if (d.subs != null && !(Array.isArray(d.subs) && d.subs.every(a => a && num(a.id) && num(a.amount) && num(a.nextDay)))) return 'File lỗi: dữ liệu gia hạn không hợp lệ';
+  if (d.incomes != null && !(Array.isArray(d.incomes) && d.incomes.every(a => a && num(a.id) && num(a.amount) && num(a.nextDay)))) return 'File lỗi: dữ liệu thu nhập không hợp lệ';
   return '';
 }
 function load() {
@@ -181,12 +184,16 @@ function shortfall(m) {
   return null;
 }
 /* Các lần gia hạn từ nay đến mốc `until`. period = 0: chỉ một lần. Lần quá hạn (chưa bấm "Gia hạn") vẫn tính 1 lần. */
+function subDay(s, n) {
+  const p = parts(addMonths(s.nextDay, n));
+  return s.dom ? dayOf(p.y, p.m, Math.min(s.dom, new Date(Date.UTC(p.y, p.m, 0)).getUTCDate())) : dayOf(p.y, p.m, p.d);
+}
 function subOccurrences(until) {
   const t = today(), out = [];
   for (const s of S.subs) {
     const per = s.period || 0;
     for (let k = 0; k < 240; k++) {
-      const d = per ? addMonths(s.nextDay, k * per) : s.nextDay;
+      const d = per ? subDay(s, k * per) : s.nextDay;
       if (d > until) break;
       if (k === 0 || d >= t) out.push({ day: d, amount: s.amount, name: s.name, id: s.id });
       if (!per) break;
@@ -197,8 +204,8 @@ function subOccurrences(until) {
 /* Ngày gia hạn kế tiếp sau khi đã gia hạn vào ngày `paid` (null nếu là khoản một lần). */
 function nextRenewal(s, paid) {
   if (!s.period) return null;
-  let k = 1, d = addMonths(s.nextDay, s.period);
-  while (d <= paid && k < 600) { k++; d = addMonths(s.nextDay, k * s.period); }
+  let k = 1, d = subDay(s, s.period);
+  while (d <= paid && k < 600) { k++; d = subDay(s, k * s.period); }
   return d;
 }
 const perLabel = p => (!p ? 'một lần' : p === 12 ? 'mỗi năm' : p === 1 ? 'mỗi tháng' : `mỗi ${p} tháng`);
@@ -409,8 +416,9 @@ function applyBuy(v, rows) {
 }
 function saveIns(ins, { amount, day, later }) {
   commit(() => {
+    const oldDay = ins.day;
     ins.amount = amount; ins.day = day;
-    if (later) S.ins.filter(x => x.debtId === ins.debtId && x.day > day && paidAmt(x) === 0).forEach(x => { x.amount = amount; });
+    if (later) S.ins.filter(x => x.debtId === ins.debtId && x !== ins && x.day > oldDay && paidAmt(x) === 0).forEach(x => { x.amount = amount; });
   });
 }
 function saveTxn(old, t, keepLast) {
@@ -423,7 +431,7 @@ function saveTxn(old, t, keepLast) {
 }
 function deleteTxn(t) { commit(() => { applyTxn(t, -1); S.txns = S.txns.filter(x => x !== t); }); }
 function saveSub(s) {
-  commit(() => { if (!s.id) { s.id = nid(); S.subs.push(s); } else Object.assign(S.subs.find(x => x.id === s.id), s); });
+  commit(() => { if (!s.id) { s.id = nid(); S.subs.push(s); } else { const o = S.subs.find(x => x.id === s.id); if (o.nextDay !== s.nextDay) delete o.dom; Object.assign(o, s); } });
 }
 /* Ghi nhận đã gia hạn: tùy chọn trừ tiền tài khoản (ghi thành khoản chi), rồi dời sang kỳ sau hoặc xóa nếu chỉ một lần. */
 function renewSub(s, { amount, day, accId, cat }) {
@@ -432,6 +440,7 @@ function renewSub(s, { amount, day, accId, cat }) {
       const t = { id: nid(), type: 'EXPENSE', amount, accId, toAccId: null, cat, note: `Gia hạn ${s.name}`, day, insId: null, created: Date.now() };
       S.txns.push(t); applyTxn(t, 1);
     }
+    s.dom = s.dom || parts(s.nextDay).d;
     const n = nextRenewal(s, day);
     if (n == null) S.subs = S.subs.filter(x => x !== s); else { s.nextDay = n; s.bought = true; }
   });
@@ -492,7 +501,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheets.len
 document.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || sheets.length) return;
   const el = e.target; if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
-  const tabs = ['dash', 'debt', 'txn', 'fc'], i = '1234'.indexOf(e.key);
+  const tabs = ['dash', 'debt', 'txn', 'fc', 'set'], i = '12345'.indexOf(e.key);
   if (i >= 0 && e.key.length === 1) { e.preventDefault(); const b = document.querySelector(`#nav [data-tab=${tabs[i]}]`); if (b) b.click(); }
   else if (e.key === 'n' || e.key === 'N') { e.preventDefault(); txnDialog(null, ui.tab === 'txn' && ui.range === 'day' ? ui.anchor : undefined); }
   else if (e.key === '/') {
@@ -1666,7 +1675,7 @@ function viewTxn() {
   const st = dayStats(s, e), net = st.inc - (st.exp - st.credit) - st.debt;
   const isNow = ui.range === 'day' ? ui.anchor === today() : today() >= s && today() <= e;
   const quick = quickList(); ui.quick = quick;
-  let h = `<header class="hdr"><h1>Thu chi</h1><div class="row"><button class="sq" data-act="search" aria-label="Tìm kiếm">${SEARCH_SVG}</button>${isNow ? '' : '<button class="btn sm ghost" data-act="rToday">Hôm nay</button>'}<button class="btn sm" data-act="addTxn">+ Thêm</button></div></header>`;
+  let h = `<header class="hdr"><h1>Thu chi</h1><div class="row"><button class="sq" data-act="search" aria-label="Tìm kiếm">${SEARCH_SVG}</button>${isNow ? '' : '<button class="btn sm ghost" data-act="rToday">Hôm nay</button>'}</div></header>`;
   h += '<div class="cols txn"><aside>';
   if (quick.length) h += `<div class="quick"><span class="lbl">Ghi nhanh hôm nay</span><div class="chips">${quick.map((q, i) => `<button class="chip" data-act="quick" data-i="${i}">${esc(q.note || q.cat)} <small>${q.type === 'INCOME' ? '+' : ''}${short(q.amount)}</small></button>`).join('')}</div></div>`;
   h += `<div class="seg">${[['day', 'Ngày'], ['week', 'Tuần'], ['month', 'Tháng'], ['year', 'Năm']].map(([k, l]) => `<button class="${ui.range === k ? 'on' : ''}" data-act="range" data-r="${k}">${l}</button>`).join('')}</div>
@@ -1685,7 +1694,7 @@ function viewTxn() {
     if (ui.range === 'month') h += budgetCard(s, e);
     if (inc.length) h += `<section class="card"><h3>Thu theo danh mục</h3>${inc.map(([c, v]) => `<div class="cbar"><div class="between"><span>${esc(c)}</span><b>${money(v)}</b></div><div class="bar inc"><i style="width:${Math.max(3, Math.round(v / inc[0][1] * 100))}%"></i></div></div>`).join('')}</section>`;
   }
-  return h + `</aside><div><div id="tlist">${txnList(list, s, e)}</div></div></div>`;
+  return h + `</aside><div><div class="sec"><h2>Giao dịch</h2></div><div id="tlist">${txnList(list, s, e)}</div></div></div>`;
 }
 const curList = () => { const [s, e] = range(); return [S.txns.filter(t => t.day >= s && t.day <= e).sort((a, b) => b.day - a.day || b.created - a.created), s, e]; };
 /* Danh sách theo ngày (gồm cả ngày chỉ có ghi chú), phân trang. */
@@ -1794,15 +1803,17 @@ function viewForecast() {
     <div id="fcRes">${fcResult()}</div></section>${incomeCard()}</aside><div><div id="fcRest">${fcRest()}</div>`;
   if (stats.length) h += `<section class="card"><h3>Nợ còn lại theo khoản</h3>${stats.sort((a, b) => b.rem - a.rem).map(s => `<div class="cbar"><div class="between"><span>${esc(s.d.name)}</span><b>${money(s.rem)}</b></div><div class="bar"><i style="width:${Math.max(3, Math.round(s.rem / Math.max(1, tr) * 100))}%"></i></div></div>`).join('')}</section>`;
   h += '</div></div>';
-  h += `<div class="sec"><h2>Cài đặt</h2></div><section class="card"><p class="muted" style="margin-bottom:12px">Dữ liệu chỉ nằm trong trình duyệt trên thiết bị này, không gửi đi đâu. Xóa dữ liệu duyệt web, gỡ app hoặc đổi máy sẽ làm mất dữ liệu.</p><button class="btn ghost block" data-act="cats" style="margin-bottom:10px">Danh mục & gợi ý ghi nhanh</button><div class="pfoot" style="margin:0 0 8px"><button class="btn ghost" data-act="backup">Sao lưu</button><button class="btn ghost" data-act="import">Khôi phục</button></div><input type="file" id="impFile" accept=".json,application/json" hidden><p class="muted" style="margin-bottom:12px">${S.meta.lastBackup ? 'Sao lưu gần nhất: ' + fmtDate(dayFromMs(S.meta.lastBackup)) : 'Chưa sao lưu lần nào.'}</p><button class="btn danger block" data-act="wipe">Xóa toàn bộ dữ liệu</button></section>`;
   return h;
+}
+function viewSettings() {
+  return `<header class="hdr"><h1>Cài đặt</h1></header><section class="card"><p class="muted" style="margin-bottom:12px">Dữ liệu chỉ nằm trong trình duyệt trên thiết bị này, không gửi đi đâu. Xóa dữ liệu duyệt web hoặc đổi máy sẽ làm mất dữ liệu.</p><button class="btn ghost block" data-act="cats" style="margin-bottom:10px">Danh mục & gợi ý ghi nhanh</button><div class="pfoot" style="margin:0 0 8px"><button class="btn ghost" data-act="backup">Sao lưu</button><button class="btn ghost" data-act="import">Khôi phục</button></div><input type="file" id="impFile" accept=".json,application/json" hidden><p class="muted" style="margin-bottom:12px">${S.meta.lastBackup ? 'Sao lưu gần nhất: ' + fmtDate(dayFromMs(S.meta.lastBackup)) : 'Chưa sao lưu lần nào.'}</p><button class="btn danger block" data-act="wipe">Xóa toàn bộ dữ liệu</button></section>`;
 }
 function fcUpdate() {
   $('#fcRes').innerHTML = fcResult(); $('#fcRest').innerHTML = fcRest();
   $$('#fcChips .chip').forEach(b => b.classList.toggle('on', +b.dataset.n === ui.fcMonths));
 }
 
-const VIEWS = { dash: viewDash, debt: viewDebt, txn: viewTxn, fc: viewForecast };
+const VIEWS = { dash: viewDash, debt: viewDebt, txn: viewTxn, fc: viewForecast, set: viewSettings };
 const renderHooks = new Set(); // hộp thoại đang mở cần vẽ lại sau mỗi lần dữ liệu đổi
 function render() {
   const view = $('#view'), same = view.dataset.tab === ui.tab, y = same ? window.scrollY : 0;
