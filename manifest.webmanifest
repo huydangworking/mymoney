@@ -1,12 +1,11 @@
 {
   "name": "MyMoney - Quản lý tiền",
   "short_name": "MyMoney",
-  "description": "Quản lý tiền cá nhân, lịch trả nợ và dòng tiền. Dữ liệu lưu trên máy của bạn.",
+  "description": "Quản lý tiền cá nhân, lịch trả nợ và dòng tiền. Dữ liệu lưu trong trình duyệt trên máy tính của bạn.",
   "lang": "vi",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "orientation": "portrait",
   "background_color": "#f4f6f3",
   "theme_color": "#1b7f5c",
   "icons": [

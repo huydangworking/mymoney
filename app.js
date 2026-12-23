@@ -12,7 +12,7 @@ const money = v => (v < 0 ? '-' : '') + fmtNum(v) + 'đ';
 const sg = (v, sign) => (v > 0 ? sign : '') + money(v); // chỉ thêm dấu khi có số tiền
 const short = v => {
   const a = Math.abs(v);
-  if (a >= 999500) return (v / 1e6).toFixed(1).replace('.', ',') + 'tr';
+  if (a >= 1e6) return (v / 1e6).toFixed(1).replace('.', ',') + 'tr';
   if (a >= 1e3) return Math.round(v / 1e3) + 'k';
   return String(v);
 };
@@ -92,8 +92,6 @@ function migrate(o) {
   const r = Object.assign(empty(), o);
   ['accounts', 'debts', 'ins', 'txns', 'subs', 'incomes', 'adjLog', 'cats'].forEach(k => { if (!Array.isArray(r[k])) r[k] = []; });
   ['budgets', 'notes', 'last', 'meta'].forEach(k => { if (!r[k] || typeof r[k] !== 'object' || Array.isArray(r[k])) r[k] = {}; });
-  r.incomes = r.incomes.filter(x => x && isFinite(x.nextDay)); // bỏ mục hỏng để app không bị treo
-  r.adjLog = r.adjLog.filter(x => x && Array.isArray(x.rows));
   if (!r.meta.created) r.meta.created = Date.now();
   const ch = r.charity, pc = ch && +ch.pct, mn = ch && +ch.min, rf = ch && +ch.ref;
   r.charity = { pct: pc > 0 && isFinite(pc) ? Math.min(100, Math.round(pc * 10) / 10) : 0, min: mn > 0 && isFinite(mn) ? Math.min(1e12, Math.round(mn)) : 0, fc: !!(ch && ch.fc), ref: rf > 0 && isFinite(rf) ? Math.min(1e12, Math.round(rf)) : 0,
@@ -118,7 +116,6 @@ function validateData(d) {
   if (!d.ins.every(a => a && num(a.id) && num(a.debtId) && num(a.day) && num(a.amount))) return 'File lỗi: dữ liệu các kỳ nợ không hợp lệ';
   if (!d.txns.every(a => a && num(a.id) && num(a.amount) && num(a.day) && typeof a.type === 'string')) return 'File lỗi: dữ liệu giao dịch không hợp lệ';
   if (d.subs != null && !(Array.isArray(d.subs) && d.subs.every(a => a && num(a.id) && num(a.amount) && num(a.nextDay)))) return 'File lỗi: dữ liệu gia hạn không hợp lệ';
-  if (d.incomes != null && !(Array.isArray(d.incomes) && d.incomes.every(a => a && num(a.id) && num(a.amount) && num(a.nextDay)))) return 'File lỗi: dữ liệu thu nhập không hợp lệ';
   return '';
 }
 function load() {
@@ -184,16 +181,12 @@ function shortfall(m) {
   return null;
 }
 /* Các lần gia hạn từ nay đến mốc `until`. period = 0: chỉ một lần. Lần quá hạn (chưa bấm "Gia hạn") vẫn tính 1 lần. */
-function subDay(s, n) {
-  const p = parts(addMonths(s.nextDay, n));
-  return s.dom ? dayOf(p.y, p.m, Math.min(s.dom, new Date(Date.UTC(p.y, p.m, 0)).getUTCDate())) : dayOf(p.y, p.m, p.d);
-}
 function subOccurrences(until) {
   const t = today(), out = [];
   for (const s of S.subs) {
     const per = s.period || 0;
     for (let k = 0; k < 240; k++) {
-      const d = per ? subDay(s, k * per) : s.nextDay;
+      const d = per ? addMonths(s.nextDay, k * per) : s.nextDay;
       if (d > until) break;
       if (k === 0 || d >= t) out.push({ day: d, amount: s.amount, name: s.name, id: s.id });
       if (!per) break;
@@ -204,8 +197,8 @@ function subOccurrences(until) {
 /* Ngày gia hạn kế tiếp sau khi đã gia hạn vào ngày `paid` (null nếu là khoản một lần). */
 function nextRenewal(s, paid) {
   if (!s.period) return null;
-  let k = 1, d = subDay(s, s.period);
-  while (d <= paid && k < 600) { k++; d = subDay(s, k * s.period); }
+  let k = 1, d = addMonths(s.nextDay, s.period);
+  while (d <= paid && k < 600) { k++; d = addMonths(s.nextDay, k * s.period); }
   return d;
 }
 const perLabel = p => (!p ? 'một lần' : p === 12 ? 'mỗi năm' : p === 1 ? 'mỗi tháng' : `mỗi ${p} tháng`);
@@ -416,9 +409,8 @@ function applyBuy(v, rows) {
 }
 function saveIns(ins, { amount, day, later }) {
   commit(() => {
-    const oldDay = ins.day;
     ins.amount = amount; ins.day = day;
-    if (later) S.ins.filter(x => x.debtId === ins.debtId && x !== ins && x.day > oldDay && paidAmt(x) === 0).forEach(x => { x.amount = amount; });
+    if (later) S.ins.filter(x => x.debtId === ins.debtId && x.day > day && paidAmt(x) === 0).forEach(x => { x.amount = amount; });
   });
 }
 function saveTxn(old, t, keepLast) {
@@ -431,7 +423,7 @@ function saveTxn(old, t, keepLast) {
 }
 function deleteTxn(t) { commit(() => { applyTxn(t, -1); S.txns = S.txns.filter(x => x !== t); }); }
 function saveSub(s) {
-  commit(() => { if (!s.id) { s.id = nid(); S.subs.push(s); } else { const o = S.subs.find(x => x.id === s.id); if (o.nextDay !== s.nextDay) delete o.dom; Object.assign(o, s); } });
+  commit(() => { if (!s.id) { s.id = nid(); S.subs.push(s); } else Object.assign(S.subs.find(x => x.id === s.id), s); });
 }
 /* Ghi nhận đã gia hạn: tùy chọn trừ tiền tài khoản (ghi thành khoản chi), rồi dời sang kỳ sau hoặc xóa nếu chỉ một lần. */
 function renewSub(s, { amount, day, accId, cat }) {
@@ -440,7 +432,6 @@ function renewSub(s, { amount, day, accId, cat }) {
       const t = { id: nid(), type: 'EXPENSE', amount, accId, toAccId: null, cat, note: `Gia hạn ${s.name}`, day, insId: null, created: Date.now() };
       S.txns.push(t); applyTxn(t, 1);
     }
-    s.dom = s.dom || parts(s.nextDay).d;
     const n = nextRenewal(s, day);
     if (n == null) S.subs = S.subs.filter(x => x !== s); else { s.nextDay = n; s.bought = true; }
   });
@@ -501,13 +492,10 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheets.len
 document.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || sheets.length) return;
   const el = e.target; if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
-  const tabs = ['dash', 'debt', 'txn', 'fc', 'set'], i = '12345'.indexOf(e.key);
+  const tabs = ['dash', 'debt', 'txn', 'fc'], i = '1234'.indexOf(e.key);
   if (i >= 0 && e.key.length === 1) { e.preventDefault(); const b = document.querySelector(`#nav [data-tab=${tabs[i]}]`); if (b) b.click(); }
   else if (e.key === 'n' || e.key === 'N') { e.preventDefault(); txnDialog(null, ui.tab === 'txn' && ui.range === 'day' ? ui.anchor : undefined); }
-  else if (e.key === '/') {
-    e.preventDefault(); if (ui.tab !== 'txn') { const b = document.querySelector('#nav [data-tab=txn]'); if (b) b.click(); }
-    if (!ui.search) { const s = document.querySelector('[data-act=search]'); if (s) s.click(); } else { const q = document.getElementById('qBox'); if (q) q.focus(); }
-  }
+  else if (e.key === '/') { e.preventDefault(); if (ui.search && ui.tab === 'txn') { const q = document.getElementById('qBox'); if (q) { q.focus(); q.select(); } } else document.querySelector('[data-act=gsearch]').click(); }
 });
 const cancel = { label: 'Hủy', kind: 'ghost' };
 function confirmDlg(title, text, label, fn) {
@@ -1167,30 +1155,29 @@ function viewDash() {
   let h = `<header class="hdr"><h1>Tổng quan</h1></header>
   <section class="card hero"><span class="lbl">Tổng tiền</span><div class="big">${money(m)}</div>
     <div class="two"><div><span class="lbl">Nợ còn lại</span><b>${money(rem)}</b></div><div><span class="lbl">Tiền ròng (tiền − nợ)</span><b class="${m - rem < 0 ? 'neg' : ''}">${money(m - rem)}</b></div></div></section>`;
-  h += '<div class="cols dash"><div>';
   if (!S.accounts.length && !S.debts.length && !S.txns.length) {
     h += `<section class="card"><div class="empty"><b>Chào mừng đến MyMoney</b>Bắt đầu bằng cách thêm tài khoản (ví, ngân hàng) với số dư hiện tại, sau đó thêm các khoản nợ nếu có.</div>
       <button class="btn block" data-act="addAcc">+ Thêm tài khoản</button><button class="btn ghost block" style="margin-top:8px" data-act="addDebt">+ Thêm khoản nợ</button></section>`;
   }
-  if (sf) h += `<section class="card warn"><b>Có nguy cơ thiếu tiền</b><p style="margin-top:6px">Đến ngày ${fmtDate(sf.day)}, tổng nợ cộng dồn ${money(sf.cum)} vượt tiền đang có ${money(m)}, thiếu ${money(sf.short)} (chưa tính thu nhập sắp tới).</p></section>`;
-  const todo = todoItems();
-  if (todo.length) h += todoCard(todo);
+  if (sf) h += `<section class="card warn"><b>⚠️ Có nguy cơ thiếu tiền</b><p style="margin-top:6px">Đến ngày ${fmtDate(sf.day)}, tổng nợ cộng dồn ${money(sf.cum)} vượt tiền đang có ${money(m)}, thiếu ${money(sf.short)} (chưa tính thu nhập sắp tới).</p></section>`;
+  const todo = todoItems(); let L = '', R = ''; // cột trái (việc cần làm, kế hoạch) và cột phải (tài khoản, ngân sách)
+  if (todo.length) L += todoCard(todo);
   if (nx && nx.day - t0 > 3) {
     const over = nx.day < t0;
-    h += `<section class="card ${over ? 'warn' : ''}"><div class="between"><div><span class="lbl">Kỳ trả tiếp theo</span><b style="font-size:18px">${fmtDate(nx.day)}</b><span class="${over ? 'neg' : 'muted'}" style="display:block">${dueLabel(nx.day)}</span></div><b class="nw" style="font-size:20px">${money(nx.total)}</b></div>
+    L += `<section class="card ${over ? 'warn' : ''}"><div class="between"><div><span class="lbl">Kỳ trả tiếp theo</span><b style="font-size:18px">${fmtDate(nx.day)}</b><span class="${over ? 'neg' : 'muted'}" style="display:block">${dueLabel(nx.day)}</span></div><b class="nw" style="font-size:20px">${money(nx.total)}</b></div>
       <div style="margin:10px 0 12px">${nx.items.map(i => kv(esc(debtName(i.debtId)), money(remOf(i)))).join('')}</div>
       <button class="btn block" data-act="payDay" data-day="${nx.day}">Trả kỳ này</button></section>`;
   }
-  let side = subsCard() + dashBudget() + charityCard();
+  R += subsCard(); R += dashBudget(); L += charityCard();
   if (fd != null) {
     const mo = monthsBetween(t0, fd);
-    side += `<section class="card between"><div><span class="lbl">Dự kiến hết nợ</span><b>${fmtDate(fd)}</b></div><span class="muted">${mo <= 0 ? 'trong tháng này' : `còn khoảng ${mo} tháng`}</span></section>`;
+    R += `<section class="card between"><div><span class="lbl">Dự kiến hết nợ</span><b>${fmtDate(fd)}</b></div><span class="muted">${mo <= 0 ? 'trong tháng này' : `còn khoảng ${mo} tháng`}</span></section>`;
   }
   const ts = dayStats(t0, t0);
-  if (S.accounts.length) side += `<button class="item" data-act="goToday" style="margin-bottom:12px"><span class="grow"><span class="lbl">Hôm nay</span><b class="${ts.inc > 0 ? 'pos' : ''}">${sg(ts.inc, '+')}</b> <span class="muted">thu</span> &nbsp; <b class="${ts.exp > 0 ? 'neg' : ''}">${sg(ts.exp, '-')}</b> <span class="muted">chi</span></span><span class="muted">Xem ›</span></button>`;
-  h += `<div class="sec"><h2>Tài khoản</h2><button class="link" data-act="addAcc">+ Thêm</button></div><div class="list">` +
+  if (S.accounts.length) R += `<button class="item" data-act="goToday" style="margin-bottom:12px"><span class="grow"><span class="lbl">Hôm nay</span><b class="${ts.inc > 0 ? 'pos' : ''}">${sg(ts.inc, '+')}</b> <span class="muted">thu</span> &nbsp; <b class="${ts.exp > 0 ? 'neg' : ''}">${sg(ts.exp, '-')}</b> <span class="muted">chi</span></span><span class="muted">Xem ›</span></button>`;
+  R += `<div class="sec"><h2>Tài khoản</h2><button class="link" data-act="addAcc">+ Thêm</button></div><div class="list">` +
     S.accounts.map(a => `<button class="item" data-act="editAcc" data-id="${a.id}"><span class="grow">${esc(a.name)}${a.include ? '' : '<span class="muted" style="display:block">Không tính vào tổng</span>'}</span><span class="amt ${a.balance < 0 ? 'neg' : ''}">${money(a.balance)}</span></button>`).join('') + '</div>';
-  return h + `</div><aside>${side}</aside></div>`;
+  return h + `<div class="dcols"><div class="dcol">${L}</div><div class="dcol">${R}</div></div>`;
 }
 
 /* ====================== Danh mục: thêm / sửa tên / xóa / ẩn ====================== */
@@ -1406,7 +1393,7 @@ function charityProgress(k) {
   const why = c.pct > 0 && tg.base > 0 ? `${pctStr(c.pct)}% của ${SRC[tg.src] || 'thu nhập'} ${money(tg.base)}${c.min > 0 && t === c.min && Math.ceil(tg.base * Math.round(c.pct * 10) / 1e6) * 1000 < c.min ? ' (đang dùng mức tối thiểu)' : ''}` : c.min > 0 && t === c.min ? 'mức tối thiểu bạn đặt' : '';
   return `<div class="between"><b>Tháng này</b><span class="${done ? 'pos' : 'muted'}"><b>${money(cur)}</b> / ${money(t)}</span></div>
     <div class="bar cha ${done ? 'met' : ''}"><i style="width:${Math.max(cur > 0 ? 3 : 0, pct)}%"></i></div>
-    <div class="muted" style="margin-top:4px">${done ? `Đã đủ mục tiêu${cur > t ? `, góp vượt ${money(cur - t)}` : ''} ` : `Còn ${money(t - cur)} nữa là đủ mục tiêu`}${why ? ` • ${why}` : ''}</div>`;
+    <div class="muted" style="margin-top:4px">${done ? `Đã đủ mục tiêu${cur > t ? `, góp vượt ${money(cur - t)}` : ''} 💛` : `Còn ${money(t - cur)} nữa là đủ mục tiêu`}${why ? ` • ${why}` : ''}</div>`;
 }
 function charityCard() {
   const c = S.charity, d = charityData(), t0 = today(), k = ymKey(t0);
@@ -1437,7 +1424,7 @@ function charityGive() {
         if (amount <= 0) { toast('Hãy nhập số tiền'); return false; }
         const t = { type: 'EXPENSE', amount, accId: +v.acc, toAccId: null, cat: CHAR, note: v.note.trim(), day: fromIso(v.day) ?? today(), insId: null };
         saveTxn(null, t, true);
-        toast(`Cảm ơn bạn Đã ghi nhận ${money(amount)}`, { label: 'Hoàn tác', fn: () => deleteTxn(t) });
+        toast(`Cảm ơn bạn 💛 Đã ghi nhận ${money(amount)}`, { label: 'Hoàn tác', fn: () => deleteTxn(t) });
       },
     }],
   });
@@ -1548,7 +1535,7 @@ function viewDebt() {
   let h = `<header class="hdr"><h1>Lịch nợ</h1><div class="row"><button class="btn sm ghost" data-act="buy">Mua trả góp</button><button class="btn sm" data-act="addDebt">+ Khoản nợ</button></div></header>`;
   if (!S.debts.length) return h + adjLogCard() + `<section class="card"><div class="empty"><b>Chưa có khoản nợ nào</b>Thêm khoản nợ, app sẽ tự sinh lịch trả hằng tháng. Nợ đổi số tiền theo giai đoạn thì chia thành nhiều đợt.</div><button class="btn block" data-act="addDebt">+ Thêm khoản nợ</button></section>`;
   if (!ui.openInit) { ui.openInit = true; if (nx) ui.open.add('d' + nx.day); }
-  h += `<p class="sumline">Còn phải trả <b>${money(rem)}</b>${fd ? ` • đến ${fmtDate(fd)}` : ' • đã hết nợ'}</p>
+  h += `<p class="sumline">Còn phải trả <b>${money(rem)}</b>${fd ? ` • đến ${fmtDate(fd)}` : ' • đã hết nợ 🎉'}</p>
     <div class="seg"><button class="${ui.debtMode === 'period' ? 'on' : ''}" data-act="dmode" data-m="period">Theo kỳ</button><button class="${ui.debtMode === 'debt' ? 'on' : ''}" data-act="dmode" data-m="debt">Theo khoản nợ</button></div>`;
   if (ui.debtMode === 'period') {
     const by = new Map();
@@ -1669,32 +1656,31 @@ function quickAll() {
 const quickList = () => quickAll().filter(q => !S.hideQuick.includes(quickKey(q))).slice(0, 6);
 const SEARCH_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>';
 function viewTxn() {
-  if (ui.search) return viewSearch();
+  if (ui.search) return `<div class="narrow">${viewSearch()}</div>`;
   const [s, e, label] = range();
   const list = S.txns.filter(t => t.day >= s && t.day <= e).sort((a, b) => b.day - a.day || b.created - a.created);
   const st = dayStats(s, e), net = st.inc - (st.exp - st.credit) - st.debt;
   const isNow = ui.range === 'day' ? ui.anchor === today() : today() >= s && today() <= e;
   const quick = quickList(); ui.quick = quick;
-  let h = `<header class="hdr"><h1>Thu chi</h1><div class="row"><button class="sq" data-act="search" aria-label="Tìm kiếm">${SEARCH_SVG}</button>${isNow ? '' : '<button class="btn sm ghost" data-act="rToday">Hôm nay</button>'}</div></header>`;
-  h += '<div class="cols txn"><aside>';
-  if (quick.length) h += `<div class="quick"><span class="lbl">Ghi nhanh hôm nay</span><div class="chips">${quick.map((q, i) => `<button class="chip" data-act="quick" data-i="${i}">${esc(q.note || q.cat)} <small>${q.type === 'INCOME' ? '+' : ''}${short(q.amount)}</small></button>`).join('')}</div></div>`;
-  h += `<div class="seg">${[['day', 'Ngày'], ['week', 'Tuần'], ['month', 'Tháng'], ['year', 'Năm']].map(([k, l]) => `<button class="${ui.range === k ? 'on' : ''}" data-act="range" data-r="${k}">${l}</button>`).join('')}</div>
+  let a = '', h = `<header class="hdr"><h1>Thu chi</h1><div class="row"><button class="sq" data-act="search" aria-label="Tìm kiếm">${SEARCH_SVG}</button>${isNow ? '' : '<button class="btn sm ghost" data-act="rToday">Hôm nay</button>'}<button class="btn sm" data-act="addTxn">+ Thêm</button></div></header>`;
+  if (quick.length) a += `<div class="quick"><span class="lbl">Ghi nhanh hôm nay</span><div class="chips">${quick.map((q, i) => `<button class="chip" data-act="quick" data-i="${i}">${esc(q.note || q.cat)} <small>${q.type === 'INCOME' ? '+' : ''}${short(q.amount)}</small></button>`).join('')}</div></div>`;
+  a += `<div class="seg">${[['day', 'Ngày'], ['week', 'Tuần'], ['month', 'Tháng'], ['year', 'Năm']].map(([k, l]) => `<button class="${ui.range === k ? 'on' : ''}" data-act="range" data-r="${k}">${l}</button>`).join('')}</div>
   <div class="pnav"><button class="sq" data-act="rPrev" aria-label="Trước">‹</button><div class="lab">${esc(label)}</div><button class="sq" data-act="rNext" aria-label="Sau">›</button></div>
   <section class="card">${kv('Thu', sg(st.inc, '+'), 'pos')}${kv('Chi', sg(st.exp, '-'))}${st.credit ? `<div class="muted" style="margin:-4px 0 4px">trong đó ${money(st.credit)} mua trả góp (chưa trừ tiền, sẽ tính khi trả nợ)</div>` : ''}${st.debt ? kv('Trả nợ', '-' + money(st.debt)) : ''}<div style="border-top:1px solid var(--line);margin:6px 0 2px"></div>${kv('Chênh lệch', money(net), net < 0 ? 'neg' : net > 0 ? 'pos' : '')}</section>`;
   if (ui.range === 'day') {
-    h += `<section class="card"><h3>Ghi chú tài chính hôm nay</h3><textarea class="notebox" id="dayNote" data-day="${s}" placeholder="Có gì đặc biệt hoặc cần nhớ về tiền trong ngày...">${esc(S.notes[s] || '')}</textarea></section>`;
+    a += `<section class="card"><h3>Ghi chú tài chính hôm nay</h3><textarea class="notebox" id="dayNote" data-day="${s}" placeholder="Có gì đặc biệt hoặc cần nhớ về tiền trong ngày...">${esc(S.notes[s] || '')}</textarea></section>`;
     if (!list.length) {
       const src = S.txns.filter(t => t.day === s - 1 && (t.type === 'EXPENSE' || t.type === 'INCOME') && t.viaDebt == null && acc(t.accId));
-      if (src.length) h += `<button class="btn ghost block" style="margin-bottom:12px" data-act="copyDay" data-from="${s - 1}" data-to="${s}">Chép ${src.length} giao dịch của ${dayLabel(s - 1).toLowerCase()}</button>`;
+      if (src.length) a += `<button class="btn ghost block" style="margin-bottom:12px" data-act="copyDay" data-from="${s - 1}" data-to="${s}">Chép ${src.length} giao dịch của ${dayLabel(s - 1).toLowerCase()}</button>`;
     }
   } else {
-    h += summaryCard(s, e, list);
+    a += summaryCard(s, e, list);
     const ex = sumByCat(list, 'EXPENSE'), inc = sumByCat(list, 'INCOME');
-    if (ex.length) h += `<section class="card"><h3>Chi theo danh mục</h3>${donut(ex)}</section>`;
-    if (ui.range === 'month') h += budgetCard(s, e);
-    if (inc.length) h += `<section class="card"><h3>Thu theo danh mục</h3>${inc.map(([c, v]) => `<div class="cbar"><div class="between"><span>${esc(c)}</span><b>${money(v)}</b></div><div class="bar inc"><i style="width:${Math.max(3, Math.round(v / inc[0][1] * 100))}%"></i></div></div>`).join('')}</section>`;
+    if (ex.length) a += `<section class="card"><h3>Chi theo danh mục</h3>${donut(ex)}</section>`;
+    if (ui.range === 'month') a += budgetCard(s, e);
+    if (inc.length) a += `<section class="card"><h3>Thu theo danh mục</h3>${inc.map(([c, v]) => `<div class="cbar"><div class="between"><span>${esc(c)}</span><b>${money(v)}</b></div><div class="bar inc"><i style="width:${Math.max(3, Math.round(v / inc[0][1] * 100))}%"></i></div></div>`).join('')}</section>`;
   }
-  return h + `</aside><div><div class="sec"><h2>Giao dịch</h2></div><div id="tlist">${txnList(list, s, e)}</div></div></div>`;
+  return h + `<div class="tx2"><aside class="txa">${a}</aside><div class="txb"><div id="tlist">${txnList(list, s, e)}</div></div></div>`;
 }
 const curList = () => { const [s, e] = range(); return [S.txns.filter(t => t.day >= s && t.day <= e).sort((a, b) => b.day - a.day || b.created - a.created), s, e]; };
 /* Danh sách theo ngày (gồm cả ngày chỉ có ghi chú), phân trang. */
@@ -1711,7 +1697,7 @@ function txnList(list, s, e) {
     const items = byDay.get(day);
     if (ui.range !== 'day') {
       const ds = dsum(day);
-      h += `<div class="dayh"><button class="dtitle" data-act="dayNote" data-day="${day}">${dayLabel(day)}<small>${S.notes[day] ? '' : '✎'}</small></button><span class="dnet">${ds.inc ? '+' + short(ds.inc) + ' ' : ''}${ds.exp ? '-' + short(ds.exp) : ''}</span></div>`;
+      h += `<div class="dayh"><button class="dtitle" data-act="dayNote" data-day="${day}">${dayLabel(day)}<small>${S.notes[day] ? '📝' : '✎'}</small></button><span class="dnet">${ds.inc ? '+' + short(ds.inc) + ' ' : ''}${ds.exp ? '-' + short(ds.exp) : ''}</span></div>`;
       if (S.notes[day]) h += `<div class="dnote">${esc(S.notes[day])}</div>`;
     }
     if (items.length) h += '<div class="list">' + items.map(txRow).join('') + '</div>';
@@ -1796,24 +1782,22 @@ function incomeCard() {
 }
 function viewForecast() {
   const x = ui.fcMonths, stats = byDebtStats().filter(s => s.rem > 0), tr = totalRem();
-  let h = `<header class="hdr"><h1>Dự báo</h1></header>
-  <div class="cols fc"><aside><section class="card" id="fcCard"><h3>Sau bao nhiêu tháng?</h3>
+  const hd = '<header class="hdr"><h1>Dự báo</h1></header>';
+  let h = `<section class="card" id="fcCard"><h3>Sau bao nhiêu tháng?</h3>
     <div class="chips fit" id="fcChips">${[1, 3, 6, 12].map(n => `<button class="chip ${n === x ? 'on' : ''}" data-act="fcSet" data-n="${n}" aria-label="${n} tháng">${n}</button>`).join('')}</div>
     <label class="fcother"><span>Hoặc nhập số tháng khác</span><span class="row"><input id="fcIn" inputmode="numeric" value="${x}" aria-label="Số tháng"><span>tháng</span></span></label>
-    <div id="fcRes">${fcResult()}</div></section>${incomeCard()}</aside><div><div id="fcRest">${fcRest()}</div>`;
-  if (stats.length) h += `<section class="card"><h3>Nợ còn lại theo khoản</h3>${stats.sort((a, b) => b.rem - a.rem).map(s => `<div class="cbar"><div class="between"><span>${esc(s.d.name)}</span><b>${money(s.rem)}</b></div><div class="bar"><i style="width:${Math.max(3, Math.round(s.rem / Math.max(1, tr) * 100))}%"></i></div></div>`).join('')}</section>`;
-  h += '</div></div>';
-  return h;
-}
-function viewSettings() {
-  return `<header class="hdr"><h1>Cài đặt</h1></header><section class="card"><p class="muted" style="margin-bottom:12px">Dữ liệu chỉ nằm trong trình duyệt trên thiết bị này, không gửi đi đâu. Xóa dữ liệu duyệt web hoặc đổi máy sẽ làm mất dữ liệu.</p><button class="btn ghost block" data-act="cats" style="margin-bottom:10px">Danh mục & gợi ý ghi nhanh</button><div class="pfoot" style="margin:0 0 8px"><button class="btn ghost" data-act="backup">Sao lưu</button><button class="btn ghost" data-act="import">Khôi phục</button></div><input type="file" id="impFile" accept=".json,application/json" hidden><p class="muted" style="margin-bottom:12px">${S.meta.lastBackup ? 'Sao lưu gần nhất: ' + fmtDate(dayFromMs(S.meta.lastBackup)) : 'Chưa sao lưu lần nào.'}</p><button class="btn danger block" data-act="wipe">Xóa toàn bộ dữ liệu</button></section>`;
+    <div id="fcRes">${fcResult()}</div></section>${incomeCard()}`;
+  let side = '';
+  if (stats.length) side += `<section class="card"><h3>Nợ còn lại theo khoản</h3>${stats.sort((a, b) => b.rem - a.rem).map(s => `<div class="cbar"><div class="between"><span>${esc(s.d.name)}</span><b>${money(s.rem)}</b></div><div class="bar"><i style="width:${Math.max(3, Math.round(s.rem / Math.max(1, tr) * 100))}%"></i></div></div>`).join('')}</section>`;
+  const set = `<div class="sec"><h2>Cài đặt</h2></div><section class="card"><p class="muted" style="margin-bottom:12px">Dữ liệu chỉ nằm trong trình duyệt trên thiết bị này, không gửi đi đâu. Xóa dữ liệu duyệt web, gỡ app hoặc đổi máy sẽ làm mất dữ liệu.</p><button class="btn ghost block" data-act="cats" style="margin-bottom:10px">Danh mục & gợi ý ghi nhanh</button><div class="pfoot" style="margin:0 0 8px"><button class="btn ghost" data-act="backup">Sao lưu</button><button class="btn ghost" data-act="import">Khôi phục</button></div><input type="file" id="impFile" accept=".json,application/json" hidden><p class="muted" style="margin-bottom:12px">${S.meta.lastBackup ? 'Sao lưu gần nhất: ' + fmtDate(dayFromMs(S.meta.lastBackup)) : 'Chưa sao lưu lần nào.'}</p><button class="btn danger block" data-act="wipe">Xóa toàn bộ dữ liệu</button></section>`;
+  return `${hd}<div class="fc2"><div class="fca">${h}${side}</div><div class="fcb"><div id="fcRest">${fcRest()}</div></div></div><div class="fcset">${set}</div>`;
 }
 function fcUpdate() {
   $('#fcRes').innerHTML = fcResult(); $('#fcRest').innerHTML = fcRest();
   $$('#fcChips .chip').forEach(b => b.classList.toggle('on', +b.dataset.n === ui.fcMonths));
 }
 
-const VIEWS = { dash: viewDash, debt: viewDebt, txn: viewTxn, fc: viewForecast, set: viewSettings };
+const VIEWS = { dash: viewDash, debt: viewDebt, txn: viewTxn, fc: viewForecast };
 const renderHooks = new Set(); // hộp thoại đang mở cần vẽ lại sau mỗi lần dữ liệu đổi
 function render() {
   const view = $('#view'), same = view.dataset.tab === ui.tab, y = same ? window.scrollY : 0;
@@ -1878,6 +1862,7 @@ document.addEventListener('click', e => {
     case 'editSub': subDialog(S.subs.find(s => s.id === id)); break;
     case 'renewSub': renewDialog(S.subs.find(x => x.id === id)); break;
     case 'wipe': wipeFlow(); break;
+    case 'gsearch': ui.tab = 'txn'; ui.search = true; ui.limit = 60; render(); window.scrollTo(0, 0); { const q = $('#qBox'); if (q) { q.focus(); q.select(); } } break;
     case 'search': ui.search = !ui.search; ui.limit = 60; if (!ui.search) { ui.q = ''; ui.qcat = ''; } render(); window.scrollTo(0, 0); if (ui.search) { const q = $('#qBox'); if (q) q.focus(); } break;
     case 'budget': budgetDialog(); break;
     case 'cats': catsDialog(); break;
@@ -1938,6 +1923,9 @@ document.addEventListener('visibilitychange', () => { // qua ngày mới khi app
 });
 
 /* ====================== Khởi động ====================== */
+if (location.protocol.startsWith('http') && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(() => { /* vẫn chạy được khi không có SW */ });
+}
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 render();
 if (location.search.includes('debug')) window.__app = { get S() { return S; }, ui, render, cashflow, renderHooks, charityTarget, charityYear, charityStreak, charityData, lastClose: () => lastClose }; // chỉ để kiểm thử
