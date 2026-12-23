@@ -418,11 +418,28 @@ function applyBuy(v, rows) {
     logAdj({ debtId: d.id, debtName: d.name, kind: 'buy', total: +v.amount, rows: lr, txnId, newDebtId });
   });
 }
-function saveIns(ins, { amount, day, later }) {
+/* Các kỳ sau của cùng khoản nợ (chưa trả đồng nào) tính từ ngày cũ của kỳ đang sửa. */
+const laterOf = ins => S.ins.filter(x => x !== ins && x.debtId === ins.debtId && x.day > ins.day && paidAmt(x) === 0).sort((p, q) => p.day - q.day);
+/* Dời ngày của các kỳ sau: cùng số tháng đã dời ở kỳ này, và cùng "ngày trong tháng" với ngày mới (ngày 31 gặp tháng ngắn thì lùi về cuối tháng). */
+function shiftedDay(x, oldDay, newDay) {
+  const o = parts(oldDay), n = parts(newDay), shift = (n.y * 12 + n.m) - (o.y * 12 + o.m);
+  const t = addMonths(monthStart(x.day), shift);
+  return t + Math.min(n.d, parts(monthEnd(t)).d) - 1;
+}
+function saveIns(ins, { amount, day, later, laterDay }) {
+  const oldDay = ins.day, oldAmount = ins.amount, list = (later || laterDay) ? laterOf(ins) : [];
+  const snap = list.map(x => ({ x, day: x.day, amount: x.amount }));
   commit(() => {
     ins.amount = amount; ins.day = day;
-    if (later) S.ins.filter(x => x.debtId === ins.debtId && x.day > day && paidAmt(x) === 0).forEach(x => { x.amount = amount; });
+    list.forEach(x => { if (later) x.amount = amount; if (laterDay && day !== oldDay) x.day = shiftedDay(x, oldDay, day); });
   });
+  const moved = laterDay && day !== oldDay ? list.length : 0;
+  if (moved || (later && list.length)) {
+    const parts2 = [];
+    if (moved) parts2.push(`đã dời ${moved} kỳ sau sang ngày ${parts(day).d} hằng tháng`);
+    if (later && list.length) parts2.push(`đã đổi số tiền ${list.length} kỳ sau`);
+    toast(parts2.join(', ').replace(/^./, c => c.toUpperCase()), { label: 'Hoàn tác', fn: () => commit(() => { ins.day = oldDay; ins.amount = oldAmount; snap.forEach(r => { r.x.day = r.day; r.x.amount = r.amount; }); }) });
+  }
 }
 function saveTxn(old, t, keepLast) {
   commit(() => {
@@ -691,10 +708,19 @@ function insDialog(ins) {
     title: `${debtName(ins.debtId)} • kỳ ${fmtDate(ins.day)}`,
     body: `<div class="kv"><span>Đã trả</span><b>${money(paid)}</b></div><div class="kv" style="margin-top:-0.5rem"><span>Còn lại</span><b>${money(remOf(ins))}</b></div>` +
       moneyField('amount', 'Số tiền của kỳ này', ins.amount) + dateField('day', 'Ngày đến hạn', ins.day) +
-      (hasLater ? '<label class="check"><input type="checkbox" data-k="later"> Áp dụng số tiền này cho cả các kỳ sau (chưa trả)</label>' : '') +
+      (hasLater ? '<label class="check"><input type="checkbox" data-k="later"> Áp dụng số tiền này cho cả các kỳ sau (chưa trả)</label><label class="check"><input type="checkbox" data-k="laterDay"> Áp dụng ngày này cho cả các kỳ sau (chưa trả)</label><div class="muted" id="lhint"></div>' : '') +
       (pays.length ? `<div><div class="lbl" style="margin-bottom:0.375rem">Các khoản đã trả</div>${pays.map(t => `<div class="rec"><span>${fmtDate(t.day)} • ${acc(t.accId) ? esc(acc(t.accId).name) : 'không trừ tài khoản'} • <b>${money(t.amount)}</b></span><button class="link danger" data-undo="${t.id}">Hoàn tác</button></div>`).join('')}</div>` : '') +
       `<button class="btn ghost" data-adj>Điều chỉnh nhiều kỳ…</button><div class="err" id="ierr"></div><button class="link danger" data-del style="align-self:flex-start">Xóa kỳ này</button>`,
     onMount: (el, rec) => {
+      const hint = () => {
+        const h = $('#lhint', el); if (!h) return;
+        const nd = fromIso($('[data-k=day]', el).value) ?? ins.day, on = $('[data-k=laterDay]', el).checked, L = laterOf(ins);
+        if (!on) { h.textContent = ''; return; }
+        if (nd === ins.day) { h.textContent = 'Hãy đổi ngày ở trên, các kỳ sau sẽ dời theo cùng ngày trong tháng.'; return; }
+        const a = shiftedDay(L[0], ins.day, nd), z = shiftedDay(L[L.length - 1], ins.day, nd);
+        h.textContent = `${L.length} kỳ sau sẽ dời sang ngày ${parts(nd).d} hằng tháng: ${fmtDate(a)}${L.length > 1 ? ' … ' + fmtDate(z) : ''}.`;
+      };
+      el.addEventListener('change', hint); el.addEventListener('input', hint);
       $('[data-adj]', el).onclick = () => { const d = S.debts.find(x => x.id === ins.debtId); if (d) adjDialog(d, ins.id, rec); };
       $$('[data-undo]', el).forEach(b => { b.onclick = () => { undoPayment(+b.dataset.undo); rec.close(); toast('Đã hoàn tác, số dư được hoàn lại'); }; });
       $('[data-del]', el).onclick = () => {
@@ -709,7 +735,7 @@ function insDialog(ins) {
       label: 'Lưu', kind: 'primary', fn: el => {
         const v = values(el), amount = +v.amount || 0;
         if (amount < paid) { $('#ierr', el).textContent = `Số tiền không thể nhỏ hơn số đã trả (${money(paid)}).`; return false; }
-        saveIns(ins, { amount, day: fromIso(v.day) ?? ins.day, later: !!v.later });
+        saveIns(ins, { amount, day: fromIso(v.day) ?? ins.day, later: !!v.later, laterDay: !!v.laterDay });
       },
     }],
   });
