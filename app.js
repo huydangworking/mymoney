@@ -476,6 +476,12 @@ const withCur = (list, cur) => (!cur || list.includes(cur) ? list : [...list.fil
 /* ====================== Bottom sheet ====================== */
 const sheets = [];
 let pendingBack = 0, pendingPush = 0, lastClose = 0;
+/* Khi có hộp thoại: nền phía sau (và các hộp thoại bên dưới) bị "vô hiệu" để phím Enter/Space/Tab không bấm nhầm nút phía sau. */
+function syncInert() {
+  const on = sheets.length > 0;
+  ['#nav', '#view'].forEach(q => { const e = $(q); if (e) e.inert = on; });
+  sheets.forEach((r, i) => { r.el.inert = i < sheets.length - 1; });
+}
 function sheet({ title, body = '', actions = [], onMount }) {
   const el = document.createElement('div');
   el.className = 'scrim';
@@ -487,6 +493,9 @@ function sheet({ title, body = '', actions = [], onMount }) {
     if (rec.onClose) rec.onClose();
     const i = sheets.indexOf(rec); if (i >= 0) sheets.splice(i, 1);
     document.documentElement.classList.toggle('lock', sheets.length > 0);
+    syncInert();
+    if (rec.opener && rec.opener.isConnected && !sheets.length) { try { rec.opener.focus({ preventScroll: true }); } catch (_) { /* bỏ qua */ } }
+    else if (sheets.length) { const t = sheets[sheets.length - 1].el, f = $('input:not([type=hidden]),select,textarea,.dpbtn,.btn.primary', t) ; if (f && !t.contains(document.activeElement)) f.focus({ preventScroll: true }); }
     if (!fromPop) { if (pendingPush > 0) pendingPush--; else { pendingBack++; history.back(); } }
   };
   let downOnScrim = false;
@@ -509,7 +518,10 @@ function sheet({ title, body = '', actions = [], onMount }) {
   sheets.push(rec);
   if (pendingBack > 0) pendingPush++; else history.pushState({ sheet: 1 }, ''); // đang chờ lùi lịch sử: chưa thêm mục mới kẻo lệch
   document.documentElement.classList.add('lock');
+  rec.opener = document.activeElement;
+  syncInert();
   if (onMount) onMount(el, rec);
+  if (!el.contains(document.activeElement)) { const f = $('.sbody input:not([type=hidden]):not([type=checkbox]):not([type=radio]),.sbody textarea', el), t = f || $('.sheet', el); if (!f) t.tabIndex = -1; t.focus({ preventScroll: true }); } // focus vào hộp thoại, không để ở nút phía sau
   return rec;
 }
 window.addEventListener('popstate', () => {
