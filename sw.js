@@ -1,5 +1,5 @@
 /* Service worker: ưu tiên mạng (để nhận bản cập nhật), mất mạng thì dùng bản đã lưu. */
-const CACHE = 'mymoney-v19';
+const CACHE = 'mymoney-v20';
 const ASSETS = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
   'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'];
 
